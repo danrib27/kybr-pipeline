@@ -138,7 +138,7 @@ contract. There are also 27 full-row duplicates.
 | `Código Item Compra` | `codigo_item_compra` | string | code of the item in SIASG | 22 digits, see below; `0` when hidden |
 | `Descrição Item Compra` | `descricao_item_compra` | string | description of the item | hidden text when secret |
 | `Descrição Complementar Item Compra` | `descricao_complementar_item_compra` | string | free description | not in the dictionary; up to 1,224 chars |
-| `Quantidade Item` | `quantidade_item` | bigint | quantity | integer; `0` in 193 rows, negative in 2 |
+| `Quantidade Item` | `quantidade_item` | long | quantity | integer; `0` in 193 rows, negative in 2 |
 | `Valor Item` | `valor_item` | decimal(18,2) | **unit** value of the item | 2 decimal places; `0,00` in 339; quantity × value adds up to `Valor Final Compra` in 84% of contracts, to `Valor Inicial Compra` in 64% |
 
 `Código Item Compra` has 22 digits: `Código UG` (6) + modality (2,

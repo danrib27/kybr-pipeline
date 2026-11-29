@@ -9,6 +9,9 @@ requests:
 s3:
   bucket_name: aws-s3-kybr
 
+glue:
+  bronze_database: bronze  # created by infra/glue.tf
+
 schemas:
   compras:
     - name: compras
@@ -85,6 +88,18 @@ schemas:
         - name: 'Modalidade Compra Licitação'
           bronze_name: modalidade_compra_licitacao
           type: string
+        - name: '_ingested_at'
+          bronze_name: _ingested_at
+          type: timestamptz
+        - name: '_source_file'
+          bronze_name: _source_file
+          type: string
+        - name: '_batch_id'
+          bronze_name: _batch_id
+          type: string
+        - name: '_ref'
+          bronze_name: _ref
+          type: string
     - name: item_compra
       columns:
         - name: 'Código Órgão'
@@ -113,10 +128,22 @@ schemas:
           type: string
         - name: 'Quantidade Item'
           bronze_name: quantidade_item
-          type: bigint
+          type: long
         - name: 'Valor Item'
           bronze_name: valor_item
           type: decimal(18,2)
+        - name: '_ingested_at'
+          bronze_name: _ingested_at
+          type: timestamptz
+        - name: '_source_file'
+          bronze_name: _source_file
+          type: string
+        - name: '_batch_id'
+          bronze_name: _batch_id
+          type: string
+        - name: '_ref'
+          bronze_name: _ref
+          type: string
     - name: termo_aditivo
       columns:
         - name: 'Número Contrato'
@@ -148,6 +175,18 @@ schemas:
           type: date
         - name: 'Objeto'
           bronze_name: objeto
+          type: string
+        - name: '_ingested_at'
+          bronze_name: _ingested_at
+          type: timestamptz
+        - name: '_source_file'
+          bronze_name: _source_file
+          type: string
+        - name: '_batch_id'
+          bronze_name: _batch_id
+          type: string
+        - name: '_ref'
+          bronze_name: _ref
           type: string
     - name: apostilamento
       columns:
@@ -186,6 +225,18 @@ schemas:
           type: date
         - name: 'Situação Apostilamento'
           bronze_name: situacao_apostilamento
+          type: string
+        - name: '_ingested_at'
+          bronze_name: _ingested_at
+          type: timestamptz
+        - name: '_source_file'
+          bronze_name: _source_file
+          type: string
+        - name: '_batch_id'
+          bronze_name: _batch_id
+          type: string
+        - name: '_ref'
+          bronze_name: _ref
           type: string
   licitacoes:
     - name: licitacao
@@ -241,6 +292,18 @@ schemas:
         - name: 'Valor Licitação'
           bronze_name: valor_licitacao
           type: decimal(18,4)
+        - name: '_ingested_at'
+          bronze_name: _ingested_at
+          type: timestamptz
+        - name: '_source_file'
+          bronze_name: _source_file
+          type: string
+        - name: '_batch_id'
+          bronze_name: _batch_id
+          type: string
+        - name: '_ref'
+          bronze_name: _ref
+          type: string
     - name: item_licitacao
       columns:
         - name: 'Número Licitação'
@@ -275,7 +338,7 @@ schemas:
           type: string
         - name: 'Quantidade Item'
           bronze_name: quantidade_item
-          type: bigint
+          type: long
         - name: 'Valor Item'
           bronze_name: valor_item
           type: decimal(18,4)
@@ -284,6 +347,18 @@ schemas:
           type: string
         - name: 'Nome Vencedor'
           bronze_name: nome_vencedor
+          type: string
+        - name: '_ingested_at'
+          bronze_name: _ingested_at
+          type: timestamptz
+        - name: '_source_file'
+          bronze_name: _source_file
+          type: string
+        - name: '_batch_id'
+          bronze_name: _batch_id
+          type: string
+        - name: '_ref'
+          bronze_name: _ref
           type: string
     - name: participantes_licitacao
       columns:
@@ -326,6 +401,18 @@ schemas:
         - name: 'Flag Vencedor'
           bronze_name: flag_vencedor
           type: string
+        - name: '_ingested_at'
+          bronze_name: _ingested_at
+          type: timestamptz
+        - name: '_source_file'
+          bronze_name: _source_file
+          type: string
+        - name: '_batch_id'
+          bronze_name: _batch_id
+          type: string
+        - name: '_ref'
+          bronze_name: _ref
+          type: string
     - name: empenhos_relacionados
       columns:
         - name: 'Número Licitação'
@@ -358,6 +445,18 @@ schemas:
         - name: 'Valor Empenho (R$)'
           bronze_name: valor_empenho_brl
           type: decimal(18,4)
+        - name: '_ingested_at'
+          bronze_name: _ingested_at
+          type: timestamptz
+        - name: '_source_file'
+          bronze_name: _source_file
+          type: string
+        - name: '_batch_id'
+          bronze_name: _batch_id
+          type: string
+        - name: '_ref'
+          bronze_name: _ref
+          type: string
   ceis:
     - name: ceis
       columns:
@@ -432,6 +531,18 @@ schemas:
           type: string
         - name: 'OBSERVAÇÕES'
           bronze_name: observacoes
+          type: string
+        - name: '_ingested_at'
+          bronze_name: _ingested_at
+          type: timestamptz
+        - name: '_source_file'
+          bronze_name: _source_file
+          type: string
+        - name: '_batch_id'
+          bronze_name: _batch_id
+          type: string
+        - name: '_ref'
+          bronze_name: _ref
           type: string
   cnep:
     - name: cnep
@@ -510,4 +621,16 @@ schemas:
           type: string
         - name: 'OBSERVAÇÕES'
           bronze_name: observacoes
+          type: string
+        - name: '_ingested_at'
+          bronze_name: _ingested_at
+          type: timestamptz
+        - name: '_source_file'
+          bronze_name: _source_file
+          type: string
+        - name: '_batch_id'
+          bronze_name: _batch_id
+          type: string
+        - name: '_ref'
+          bronze_name: _ref
           type: string
