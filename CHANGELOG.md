@@ -7,6 +7,50 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-11-29
+
+### Added
+
+- `kybr-pipeline setup` (`make run ARGS="setup"`) creates the bronze
+  Iceberg tables that don't exist yet: one per file of each data set,
+  unpartitioned, at `s3://<bucket>/bronze/<table>`, in the Glue
+  database of the new `glue.bronze_database` of `config.yaml`. A
+  second run changes nothing and logs, per table, whether it was
+  created or already existed. If the database is missing, it fails
+  with a message pointing to Terraform, before creating any table.
+  ([#24](https://github.com/danrib27/kybr-pipeline/issues/24),
+  [d927932](https://github.com/danrib27/kybr-pipeline/commit/d927932749e2bc4a5fb84ec08a63c568f84610c7),
+  [52a01bc](https://github.com/danrib27/kybr-pipeline/commit/52a01bc03cec944e0e56e6333d141e718ee5e6ef))
+- A `schemas` section in `config.yaml`, built from `docs/data/`: the
+  columns of each bronze table, with source name, bronze name and
+  Iceberg type, plus the audit columns of ADR-001 (`_ingested_at`,
+  `_source_file`, `_batch_id`) and `_ref`, the reference of the file
+  (ADR-005).
+  `to_iceberg_schema` turns a table into its Iceberg schema.
+  ([#24](https://github.com/danrib27/kybr-pipeline/issues/24),
+  [fdd908d](https://github.com/danrib27/kybr-pipeline/commit/fdd908d9f6535a19a30bce11bdafddf2c34473eb),
+  [8e9da71](https://github.com/danrib27/kybr-pipeline/commit/8e9da713287b360821a654f19e07ecc5f6b23466))
+- PyIceberg with the Glue catalog and PyArrow. `setup` builds the
+  catalog from `config.yaml`, with the new `glue.region`, so it needs
+  no `.pyiceberg.yaml` in the working or home directory.
+  ([#24](https://github.com/danrib27/kybr-pipeline/issues/24),
+  [79e1321](https://github.com/danrib27/kybr-pipeline/commit/79e1321ff30a1f53ab2be7d55750208e8ef44ba5),
+  [bd48a4d](https://github.com/danrib27/kybr-pipeline/commit/bd48a4d9cd0f038f6744d824a19ea073ef0ea943))
+- `CONTRIBUTING.md`: when to run `make run ARGS="setup"`.
+  ([#24](https://github.com/danrib27/kybr-pipeline/issues/24),
+  [49afccc](https://github.com/danrib27/kybr-pipeline/commit/49afcccd5d7f20191fb48a00cd34d50e0327ad81))
+- ADR-005: `_ref` joins the bronze audit columns of ADR-001, and the
+  four of them get their Iceberg types.
+  ([#24](https://github.com/danrib27/kybr-pipeline/issues/24),
+  [49afccc](https://github.com/danrib27/kybr-pipeline/commit/49afcccd5d7f20191fb48a00cd34d50e0327ad81))
+
+### Changed
+
+- `docs/data/`: integer columns are `long`, the Iceberg name, instead
+  of `bigint`, the Athena one.
+  ([#24](https://github.com/danrib27/kybr-pipeline/issues/24),
+  [fdd908d](https://github.com/danrib27/kybr-pipeline/commit/fdd908d9f6535a19a30bce11bdafddf2c34473eb))
+
 ## [0.3.1] - 2026-11-21
 
 ### Added

@@ -1,6 +1,11 @@
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
+from pyiceberg.schema import Schema
+from pyiceberg.types import NestedField
+
+from kybr_pipeline.configs import Table
+
 TIMEZONE = ZoneInfo("America/Belem")
 
 
@@ -31,3 +36,31 @@ def calculate_refs(ref_ini: str, ref_fin: str) -> list[str]:
         current_date = current_date.replace(year=next_year, month=next_month)
 
     return references
+
+
+def to_iceberg_schema(table: Table) -> Schema:
+    """Build the Iceberg schema of a bronze table from its config.
+
+    Every column is optional, since an empty value becomes null in
+    every type.
+
+    Args:
+        table: The table, as in `config.yaml`. Each column type is an
+            Iceberg type, as `string` or `decimal(18,4)`.
+
+    Returns:
+        The schema, with field ids from 1 in the order of the columns.
+    """
+    return Schema(
+        *(
+            NestedField.model_validate(
+                {
+                    "id": field_id,
+                    "name": column["bronze_name"],
+                    "type": column["type"],
+                    "required": False,
+                }
+            )
+            for field_id, column in enumerate(table["columns"], start=1)
+        )
+    )

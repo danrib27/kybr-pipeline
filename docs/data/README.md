@@ -65,7 +65,8 @@ format above:
 
 - `string`: codes and identifiers too, since they carry leading zeros
   (`000022026`, `03000`, CPF and CNPJ) that a number would drop.
-- `bigint`: counts, such as a quantity.
+- `long`: counts, such as a quantity; a 64-bit integer, `bigint` in
+  Athena.
 - `decimal(18,2)` or `decimal(18,4)`: money, in BRL, with the scale
   the source writes, so no value is rounded. A column written with 4
   decimal places (`428400,9600`) is `decimal(18,4)`, even where a

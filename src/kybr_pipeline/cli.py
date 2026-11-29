@@ -1,7 +1,7 @@
 import argparse
 from importlib.metadata import version
 
-from kybr_pipeline import configs, scripts
+from kybr_pipeline import MissingDatabaseError, configs, scripts
 from kybr_pipeline.logs import configure_logging
 
 parser = argparse.ArgumentParser(
@@ -67,13 +67,20 @@ snapshot.add_argument(
 )
 snapshot.set_defaults(func=scripts.ingest_snapshot)
 
+setup = subparsers.add_parser(
+    "setup",
+    help="create the bronze tables that don't exist yet",
+)
+setup.set_defaults(func=scripts.setup)
+
 
 def main() -> None:
     """Run the `kybr-pipeline` command typed on the command line.
 
     Each subcommand calls its function in `kybr_pipeline.scripts`. An
     invalid reference ends with a usage error, like any other bad
-    argument.
+    argument. A missing bronze database ends with its message and exit
+    status 1.
     """
     args = parser.parse_args()
     try:
@@ -87,6 +94,9 @@ def main() -> None:
 
     except scripts.InvalidReferenceError as e:
         parser.error(str(e))
+
+    except MissingDatabaseError as e:
+        parser.exit(1, f"{parser.prog}: error: {e}\n")
 
 
 if __name__ == "__main__":

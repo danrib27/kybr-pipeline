@@ -4,9 +4,12 @@ from pathlib import Path
 
 import pytest
 import requests
+from pyiceberg.exceptions import NoSuchNamespaceError, NoSuchTableError
+from pyiceberg.schema import Schema
 
 import kybr_pipeline
-from kybr_pipeline import Pipeline, configs
+from kybr_pipeline import MissingDatabaseError, Pipeline, configs
+from kybr_pipeline.utils import to_iceberg_schema
 
 
 class FakeTransfer:
@@ -141,3 +144,130 @@ def test_ingest_logs_nothing_when_it_fails(transfer, caplog):
         Pipeline().ingest("compras", "202508")
 
     assert [r.levelno for r in caplog.records] == [logging.DEBUG]
+
+
+class FakeCatalog:
+    """Stands in for the Glue catalog that `load_catalog` returns.
+
+    It knows the databases in `namespaces` and the tables in `tables`,
+    and records each `create_table` call in `created`, and the
+    arguments that `load_catalog` got in `loaded_with`.
+    """
+
+    def __init__(self, namespaces=("bronze",), tables=()):
+        self.namespaces = set(namespaces)
+        self.tables = set(tables)
+        self.created: list[tuple[str, Schema, str]] = []
+        self.loaded_with: list[tuple[str, dict[str, str]]] = []
+
+    def load_catalog(self, name, **properties):
+        self.loaded_with.append((name, properties))
+        return self
+
+    def load_namespace_properties(self, namespace):
+        if namespace not in self.namespaces:
+            raise NoSuchNamespaceError(namespace)
+        return {}
+
+    def load_table(self, identifier):
+        if identifier not in self.tables:
+            raise NoSuchTableError(identifier)
+
+    def create_table(self, identifier, schema, location):
+        self.created.append((identifier, schema, location))
+        self.tables.add(identifier)
+
+
+BRONZE_TABLES = [
+    table
+    for schemas in (
+        configs.COMPRAS_SCHEMAS,
+        configs.LICITACOES_SCHEMAS,
+        configs.CEIS_SCHEMAS,
+        configs.CNEP_SCHEMAS,
+    )
+    for table in schemas
+]
+
+
+@pytest.fixture
+def catalog(monkeypatch):
+    fake = FakeCatalog()
+    monkeypatch.setattr(kybr_pipeline, "load_catalog", fake.load_catalog)
+    return fake
+
+
+def test_setup_builds_a_glue_catalog_from_the_config(monkeypatch, catalog):
+    monkeypatch.setattr(configs, "GLUE_REGION", "sa-east-1")
+
+    Pipeline().setup()
+
+    assert catalog.loaded_with == [
+        ("default", {"type": "glue", "glue.region": "sa-east-1"})
+    ]
+
+
+def test_setup_creates_every_table_in_the_bronze_database(catalog):
+    Pipeline().setup()
+
+    assert catalog.created == [
+        (
+            f"bronze.{table['name']}",
+            to_iceberg_schema(table),
+            f"s3://{configs.BUCKET_NAME}/bronze/{table['name']}",
+        )
+        for table in BRONZE_TABLES
+    ]
+
+
+def test_setup_leaves_an_existing_table_as_it_is(catalog):
+    catalog.tables.add("bronze.compras")
+
+    Pipeline().setup()
+
+    created = [identifier for identifier, _, _ in catalog.created]
+    assert "bronze.compras" not in created
+    assert len(created) == len(BRONZE_TABLES) - 1
+
+
+def test_setup_twice_creates_nothing_the_second_time(catalog, caplog):
+    caplog.set_level(logging.INFO, logger="kybr_pipeline")
+    Pipeline().setup()
+    caplog.clear()
+
+    Pipeline().setup()
+
+    assert len(catalog.created) == len(BRONZE_TABLES)
+    assert caplog.messages == [
+        f"bronze.{table['name']}: already exists" for table in BRONZE_TABLES
+    ]
+
+
+def test_setup_logs_each_table_it_creates(catalog, caplog):
+    caplog.set_level(logging.INFO, logger="kybr_pipeline")
+
+    Pipeline().setup()
+
+    assert caplog.messages == [
+        f"bronze.{table['name']}: created" for table in BRONZE_TABLES
+    ]
+
+
+def test_setup_uses_the_configured_database(monkeypatch, catalog):
+    monkeypatch.setattr(configs, "BRONZE_DATABASE", "dev_bronze")
+    catalog.namespaces.add("dev_bronze")
+
+    Pipeline().setup()
+
+    identifier, _, location = catalog.created[0]
+    assert identifier == "dev_bronze.compras"
+    assert location == f"s3://{configs.BUCKET_NAME}/dev_bronze/compras"
+
+
+def test_setup_fails_when_the_database_is_missing(catalog):
+    catalog.namespaces.clear()
+
+    with pytest.raises(MissingDatabaseError, match=r"'bronze'.*Terraform"):
+        Pipeline().setup()
+
+    assert catalog.created == []

@@ -95,7 +95,7 @@ There are also 22 full-row duplicates.
 | `Nome Órgão` | `nome_orgao` | string | its name | cut at 45 chars |
 | `Código Item Compra` | `codigo_item_compra` | string | code of the item in SIASG | 22 digits, see below; empty in 480 rows |
 | `Descrição` | `descricao` | string | description of the item in SIASG | up to 120 chars |
-| `Quantidade Item` | `quantidade_item` | bigint | quantity | integer |
+| `Quantidade Item` | `quantidade_item` | long | quantity | integer |
 | `Valor Item` | `valor_item` | decimal(18,4) | **total** value of the item | 4 decimal places; the items add up to `Valor Licitação` in 85% of biddings |
 | `Código Vencedor` | `codigo_vencedor` | string | winner's CNPJ, says the dictionary | also CPF (11 digits) in 809 rows |
 | `Nome Vencedor` | `nome_vencedor` | string | winner's name | sole traders as `53.068.544 NAME` |

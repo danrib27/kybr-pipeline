@@ -54,9 +54,22 @@ or bring it in with an `import` block, before the first `apply`.
    aws iam create-access-key --user-name kybr-pipeline
    ```
 
+4. Create the bronze tables, one per file of each data set, in the
+   `bronze` database:
+
+   ```sh
+   make run ARGS="setup"
+   ```
+
+   Run it again after a table is added to `schemas` in `config.yaml`.
+   A table that already exists is left as it is, so a column added to
+   or changed in `config.yaml` does not reach it. If the database is
+   missing, the command fails and says so: apply step 2 first.
+
 The region is the `region` variable (`us-east-1` by default). The
 backend in `infra/terraform.tf` cannot read variables, so a new region
-also goes there and in `infra/bootstrap`.
+also goes there, in `infra/bootstrap` and in `glue.region` of
+`config.yaml`, where the pipeline finds the Glue catalog.
 
 `terraform destroy` refuses to delete a data bucket that has objects.
 To rebuild everything, apply `force_destroy` first, which also deletes
