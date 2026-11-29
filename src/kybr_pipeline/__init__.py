@@ -2,13 +2,21 @@ import logging
 import time
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import Self
 
 import humanfriendly
+from pyiceberg.catalog import load_catalog
+from pyiceberg.exceptions import NoSuchNamespaceError, NoSuchTableError
 
 from kybr_pipeline import configs
 from kybr_pipeline.transfer import download_file, upload_2_s3
+from kybr_pipeline.utils import to_iceberg_schema
 
 logger = logging.getLogger(__name__)
+
+
+class MissingDatabaseError(RuntimeError):
+    """The Glue database of the bronze tables does not exist."""
 
 
 class Pipeline:
@@ -62,3 +70,64 @@ class Pipeline:
             object_name,
             time.perf_counter() - start,
         )
+
+    def setup(self) -> Self:
+        """Create the bronze tables that don't exist yet.
+
+        One unpartitioned Iceberg table per file of each data set, in
+        the Glue database of `glue.bronze_database`, at
+        `s3://<bucket>/<database>/<table>`, with the columns of
+        `config.yaml`. A table that exists is left as it is, so a
+        second run changes nothing. Logs one INFO line per table,
+        saying whether it was created or already existed.
+
+        The database itself is created by Terraform (`infra/glue.tf`).
+
+        Returns:
+            The pipeline itself, to chain calls.
+
+        Raises:
+            MissingDatabaseError: If the database does not exist. No
+                table is created then.
+        """
+        catalog = load_catalog("default")
+        database = configs.BRONZE_DATABASE
+
+        try:
+            catalog.load_namespace_properties(database)
+
+        except NoSuchNamespaceError as e:
+            raise MissingDatabaseError(
+                f"Glue database {database!r} does not exist; create it "
+                "with Terraform (infra/glue.tf)"
+            ) from e
+
+        schemas = (
+            configs.COMPRAS_SCHEMAS
+            + configs.LICITACOES_SCHEMAS
+            + configs.CEIS_SCHEMAS
+            + configs.CNEP_SCHEMAS
+        )
+
+        for table in schemas:
+            identifier = f"{database}.{table['name']}"
+            # Not create_table_if_not_exists: on Glue it writes a
+            # metadata file to S3 before finding the table exists.
+            try:
+                catalog.load_table(identifier)
+
+            except NoSuchTableError:
+                catalog.create_table(
+                    identifier,
+                    schema=to_iceberg_schema(table),
+                    location=(
+                        f"s3://{configs.BUCKET_NAME}/{database}/"
+                        f"{table['name']}"
+                    ),
+                )
+                logger.info("%s: created", identifier)
+
+            else:
+                logger.info("%s: already exists", identifier)
+
+        return self

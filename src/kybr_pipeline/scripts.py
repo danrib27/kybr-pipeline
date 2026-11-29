@@ -120,3 +120,12 @@ def ingest_snapshot(args: argparse.Namespace) -> None:
             yesterday.strftime("%Y%m%d"),
         )
         pipeline.ingest(args.endpoint, yesterday.strftime("%Y%m%d"))
+
+
+def setup(args: argparse.Namespace) -> None:
+    """Run `setup`: create the bronze tables that don't exist yet.
+
+    Args:
+        args: The parsed command line; `setup` takes no arguments.
+    """
+    Pipeline().setup()
