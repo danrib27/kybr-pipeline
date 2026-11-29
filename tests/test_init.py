@@ -150,13 +150,19 @@ class FakeCatalog:
     """Stands in for the Glue catalog that `load_catalog` returns.
 
     It knows the databases in `namespaces` and the tables in `tables`,
-    and records each `create_table` call in `created`.
+    and records each `create_table` call in `created`, and the
+    arguments that `load_catalog` got in `loaded_with`.
     """
 
     def __init__(self, namespaces=("bronze",), tables=()):
         self.namespaces = set(namespaces)
         self.tables = set(tables)
         self.created: list[tuple[str, Schema, str]] = []
+        self.loaded_with: list[tuple[str, dict[str, str]]] = []
+
+    def load_catalog(self, name, **properties):
+        self.loaded_with.append((name, properties))
+        return self
 
     def load_namespace_properties(self, namespace):
         if namespace not in self.namespaces:
@@ -187,8 +193,18 @@ BRONZE_TABLES = [
 @pytest.fixture
 def catalog(monkeypatch):
     fake = FakeCatalog()
-    monkeypatch.setattr(kybr_pipeline, "load_catalog", lambda name: fake)
+    monkeypatch.setattr(kybr_pipeline, "load_catalog", fake.load_catalog)
     return fake
+
+
+def test_setup_builds_a_glue_catalog_from_the_config(monkeypatch, catalog):
+    monkeypatch.setattr(configs, "GLUE_REGION", "sa-east-1")
+
+    Pipeline().setup()
+
+    assert catalog.loaded_with == [
+        ("default", {"type": "glue", "glue.region": "sa-east-1"})
+    ]
 
 
 def test_setup_creates_every_table_in_the_bronze_database(catalog):

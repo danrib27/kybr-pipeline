@@ -11,6 +11,7 @@ s3:
 
 glue:
   bronze_database: bronze  # created by infra/glue.tf
+  region: us-east-1  # the region variable of infra/variables.tf
 
 schemas:
   compras:

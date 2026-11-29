@@ -68,7 +68,8 @@ or bring it in with an `import` block, before the first `apply`.
 
 The region is the `region` variable (`us-east-1` by default). The
 backend in `infra/terraform.tf` cannot read variables, so a new region
-also goes there and in `infra/bootstrap`.
+also goes there, in `infra/bootstrap` and in `glue.region` of
+`config.yaml`, where the pipeline finds the Glue catalog.
 
 `terraform destroy` refuses to delete a data bucket that has objects.
 To rebuild everything, apply `force_destroy` first, which also deletes

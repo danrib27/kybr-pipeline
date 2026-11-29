@@ -39,6 +39,7 @@ CHUNK_SIZE: int = humanfriendly.parse_size(_config["requests"]["chunk_size"])
 TMP_DIR = Path(_config["requests"]["tmp_dir"])
 BUCKET_NAME: str = _config["s3"]["bucket_name"]
 BRONZE_DATABASE: str = _config["glue"]["bronze_database"]
+GLUE_REGION: str = _config["glue"]["region"]
 COMPRAS_SCHEMAS: list[Table] = _config["schemas"]["compras"]
 LICITACOES_SCHEMAS: list[Table] = _config["schemas"]["licitacoes"]
 CEIS_SCHEMAS: list[Table] = _config["schemas"]["ceis"]

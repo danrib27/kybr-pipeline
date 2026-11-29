@@ -30,8 +30,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
   ([#24](https://github.com/danrib27/kybr-pipeline/issues/24),
   [fdd908d](https://github.com/danrib27/kybr-pipeline/commit/fdd908d9f6535a19a30bce11bdafddf2c34473eb),
   [8e9da71](https://github.com/danrib27/kybr-pipeline/commit/8e9da713287b360821a654f19e07ecc5f6b23466))
-- PyIceberg with the Glue catalog and PyArrow, and `.pyiceberg.yml`
-  pointing the `default` catalog to Glue in `us-east-1`.
+- PyIceberg with the Glue catalog and PyArrow. `setup` builds the
+  catalog from `config.yaml`, with the new `glue.region`, so it needs
+  no `.pyiceberg.yaml` in the working or home directory.
   ([#24](https://github.com/danrib27/kybr-pipeline/issues/24),
   [79e1321](https://github.com/danrib27/kybr-pipeline/commit/79e1321ff30a1f53ab2be7d55750208e8ef44ba5),
   [bd48a4d](https://github.com/danrib27/kybr-pipeline/commit/bd48a4d9cd0f038f6744d824a19ea073ef0ea943))

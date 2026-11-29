@@ -90,7 +90,11 @@ class Pipeline:
             MissingDatabaseError: If the database does not exist. No
                 table is created then.
         """
-        catalog = load_catalog("default")
+        # Built from config.yaml, so no .pyiceberg.yaml has to be found
+        # in the working or home directory.
+        catalog = load_catalog(
+            "default", **{"type": "glue", "glue.region": configs.GLUE_REGION}
+        )
         database = configs.BRONZE_DATABASE
 
         try:
