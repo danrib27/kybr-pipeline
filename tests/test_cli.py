@@ -1,8 +1,17 @@
 import logging
+from unittest.mock import create_autospec
 
 import pytest
 
-from kybr_pipeline import cli
+from kybr_pipeline import MissingDatabaseError, Pipeline, cli
+
+
+@pytest.fixture
+def pipeline_class(monkeypatch):
+    """Replace `Pipeline` in `scripts` with a mock of the same API."""
+    mock = create_autospec(Pipeline)
+    monkeypatch.setattr("kybr_pipeline.scripts.Pipeline", mock)
+    return mock
 
 
 def run(monkeypatch, *argv):
@@ -89,3 +98,25 @@ def test_invalid_log_level_is_a_usage_error(monkeypatch, pipeline, capsys):
     assert excinfo.value.code == 2
     assert "invalid LOG_LEVEL" in capsys.readouterr().err
     assert pipeline.calls == []
+
+
+def test_setup_creates_the_tables(monkeypatch, pipeline_class):
+    run(monkeypatch, "setup")
+
+    pipeline_class.return_value.setup.assert_called_once_with()
+
+
+def test_setup_missing_database_exits_with_its_message(
+    monkeypatch, pipeline_class, capsys
+):
+    pipeline_class.return_value.setup.side_effect = MissingDatabaseError(
+        "no bronze database"
+    )
+
+    with pytest.raises(SystemExit) as excinfo:
+        run(monkeypatch, "setup")
+
+    assert excinfo.value.code == 1
+    assert capsys.readouterr().err == (
+        "kybr-pipeline: error: no bronze database\n"
+    )

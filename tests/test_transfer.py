@@ -6,6 +6,7 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import ClassVar
+from unittest.mock import MagicMock
 
 import pytest
 import requests
@@ -211,39 +212,18 @@ def test_download_file_gives_up_after_the_timeout(portal_url, tmp_path):
     assert list(tmp_path.iterdir()) == []
 
 
-class FakeS3Client:
-    """Records the `upload_file` calls, or raises `error`."""
-
-    def __init__(self, error=None):
-        self.error = error
-        self.uploads: list[tuple[str, str, str]] = []
-
-    def upload_file(self, filename, bucket, key):
-        if self.error is not None:
-            raise self.error
-
-        self.uploads.append((filename, bucket, key))
-
-
 @pytest.fixture
-def s3(monkeypatch):
-    """Replace `boto3.client` with one that returns a `FakeS3Client`.
+def boto3_client(monkeypatch):
+    """Replace `boto3.client` with a mock.
 
-    Gives the fake client and the keyword arguments of every
-    `boto3.client` call.
+    Its `return_value` is the S3 client that `upload_2_s3` uses.
     """
-    client = FakeS3Client()
-    clients = []
-
-    def fake_client(**kwargs):
-        clients.append(kwargs)
-        return client
-
-    monkeypatch.setattr(transfer.boto3, "client", fake_client)
-    return client, clients
+    mock = MagicMock()
+    monkeypatch.setattr(transfer.boto3, "client", mock)
+    return mock
 
 
-def test_upload_2_s3_uploads_the_file(s3):
+def test_upload_2_s3_uploads_the_file(boto3_client):
     """The file goes to the given bucket under the given name.
 
     Checks that:
@@ -251,12 +231,12 @@ def test_upload_2_s3_uploads_the_file(s3):
       it from `AWS_REGION`;
     - `upload_file` gets the path as a string, the bucket and the key.
     """
-    client, clients = s3
-
     transfer.upload_2_s3(Path("/data/a.zip"), "bucket", "key.zip")
 
-    assert clients == [{"service_name": "s3"}]
-    assert client.uploads == [("/data/a.zip", "bucket", "key.zip")]
+    boto3_client.assert_called_once_with(service_name="s3")
+    boto3_client.return_value.upload_file.assert_called_once_with(
+        "/data/a.zip", "bucket", "key.zip"
+    )
 
 
 @pytest.mark.parametrize(
@@ -270,15 +250,14 @@ def test_upload_2_s3_uploads_the_file(s3):
     ],
     ids=["no credentials", "client error"],
 )
-def test_upload_2_s3_wraps_credential_and_s3_errors(s3, error):
+def test_upload_2_s3_wraps_credential_and_s3_errors(boto3_client, error):
     """Missing credentials and S3 errors become a `RuntimeError`.
 
     Checks that:
     - the message names the file and its `s3://` destination;
     - the original error is kept as the cause, for debugging.
     """
-    client, _ = s3
-    client.error = error
+    boto3_client.return_value.upload_file.side_effect = error
 
     with pytest.raises(RuntimeError) as excinfo:
         transfer.upload_2_s3(Path("/data/a.zip"), "bucket", "key.zip")
@@ -289,15 +268,16 @@ def test_upload_2_s3_wraps_credential_and_s3_errors(s3, error):
     assert excinfo.value.__cause__ is error
 
 
-def test_upload_2_s3_lets_other_errors_through(s3):
+def test_upload_2_s3_lets_other_errors_through(boto3_client):
     """Errors other than credentials or S3 ones are not wrapped.
 
     Checks that a `FileNotFoundError` reaches the caller as it is, so
     `upload_2_s3` doesn't hide unexpected errors behind a generic
     `RuntimeError`.
     """
-    client, _ = s3
-    client.error = FileNotFoundError("/data/a.zip")
+    boto3_client.return_value.upload_file.side_effect = FileNotFoundError(
+        "/data/a.zip"
+    )
 
     with pytest.raises(FileNotFoundError):
         transfer.upload_2_s3(Path("/data/a.zip"), "bucket", "key.zip")
@@ -312,7 +292,8 @@ def test_download_file_logs_the_url_at_debug(portal_url, tmp_path, caplog):
     assert f"Downloading {url}" in caplog.messages
 
 
-def test_upload_2_s3_logs_the_destination_at_debug(s3, caplog):
+@pytest.mark.usefixtures("boto3_client")
+def test_upload_2_s3_logs_the_destination_at_debug(caplog):
     caplog.set_level(logging.DEBUG, logger="kybr_pipeline")
 
     transfer.upload_2_s3(Path("/data/a.zip"), "bucket", "key.zip")
