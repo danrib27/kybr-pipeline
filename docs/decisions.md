@@ -207,6 +207,12 @@ the month cut is `Data Publicação DOU` in `compras` and
 `Data Resultado Compra` in `licitacoes`, and the snapshots have no
 such column. The reference is only in the name of the file.
 
+A month is never final: the portal keeps adding amendments to old
+months (see `docs/data/compras.md`), and a month can be loaded into
+bronze again, from the same zip, long after it was downloaded. How
+current a row is comes from when its file was downloaded, not from
+when it was loaded.
+
 ### Decision
 
 Add a fourth audit column, `_ref`, the reference of the file the row
@@ -217,7 +223,7 @@ types:
 
 | Column | Type | Content |
 | --- | --- | --- |
-| `_ingested_at` | `timestamptz` | when the row was loaded into bronze, in UTC |
+| `_ingested_at` | `timestamptz` | when the raw file was downloaded into `raw/`, the ingestion step of ADR-001, in UTC |
 | `_source_file` | `string` | the raw file the row came from |
 | `_batch_id` | `string` | the load the row belongs to |
 | `_ref` | `string` | the reference of the file: `YYYYMM` or `YYYYMMDD` |
@@ -230,6 +236,9 @@ types:
 - **`_ref` as a `date`:** typed and sortable, but a month would need
   an invented day (`2024-03-01`), and a monthly and a daily reference
   would look alike.
+- **`_ingested_at` as the time of the load into bronze:** known
+  without reading the raw zone, but a month loaded again from an old
+  zip would look current.
 
 ### Consequences
 
