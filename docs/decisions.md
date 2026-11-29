@@ -7,7 +7,8 @@ one; the old ADR only gets its status updated.
 
 ## ADR-001: Replace staging/archive tables with Iceberg and partition-aware orchestration
 
-- **Status:** Accepted; the orchestrator is amended by ADR-002
+- **Status:** Accepted; the orchestrator is amended by ADR-002, the
+  audit columns by ADR-005
 - **Date:** 2026-11-01
 
 ### Context
@@ -186,3 +187,55 @@ Keep a single processing flow, on AWS:
   access, and each run pays for the data Athena scans.
 - ⚠️ If the volume outgrows one machine, the bronze jobs need to move
   to a distributed engine; the Iceberg tables stay as they are.
+
+## ADR-005: Add `_ref` to the bronze audit columns
+
+- **Status:** Accepted
+- **Date:** 2026-11-29
+- **Amends:** ADR-001
+
+### Context
+
+ADR-001 gives every bronze table three audit columns: `_ingested_at`,
+`_source_file` and `_batch_id`. It names them but sets no types.
+
+Each raw file covers one reference: a month (`YYYYMM`) for `compras`
+and `licitacoes`, a day (`YYYYMMDD`) for `ceis` and `cnep`. It is the
+data interval of the DAG run (ADR-002) and the unit that reprocessing
+overwrites (ADR-001). No source column gives it for every data set:
+the month cut is `Data Publicação DOU` in `compras` and
+`Data Resultado Compra` in `licitacoes`, and the snapshots have no
+such column. The reference is only in the name of the file.
+
+### Decision
+
+Add a fourth audit column, `_ref`, the reference of the file the row
+came from, as the pipeline received it (`202403`, `20261119`).
+
+The audit columns, last in every bronze table, have these Iceberg
+types:
+
+| Column | Type | Content |
+| --- | --- | --- |
+| `_ingested_at` | `timestamptz` | when the row was loaded into bronze, in UTC |
+| `_source_file` | `string` | the raw file the row came from |
+| `_batch_id` | `string` | the load the row belongs to |
+| `_ref` | `string` | the reference of the file: `YYYYMM` or `YYYYMMDD` |
+
+### Alternatives considered
+
+- **Parse the reference out of `_source_file`:** no extra column, but
+  every query and every overwrite would depend on the file naming of
+  the portal, which differs between data sets.
+- **`_ref` as a `date`:** typed and sortable, but a month would need
+  an invented day (`2024-03-01`), and a monthly and a daily reference
+  would look alike.
+
+### Consequences
+
+- ✅ Overwriting or deleting the rows of one reference is a filter on
+  one column, the same in every table.
+- ✅ The reference of a row is visible in queries, without knowing the
+  file names.
+- ⚠️ `_ref` has two formats, by cadence; comparing references only
+  makes sense within one data set.
