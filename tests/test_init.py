@@ -464,3 +464,18 @@ def test_load_writes_nothing_when_a_file_does_not_parse(
 def test_load_fails_when_the_raw_file_is_missing(bronze_catalog, raw_zone):
     with pytest.raises(RawFileNotFoundError):
         Pipeline().load("compras", "202402")
+
+
+def test_load_writes_the_given_batch_id_to_the_rows_and_the_snapshot(
+    bronze_catalog, raw_zone
+):
+    raw_zone.put("202402", {"item_compra": [item_compra_row("1")]})
+
+    Pipeline().load("compras", "202402", batch_id="manual__2026-12-02")
+
+    table = bronze_catalog.load_table("bronze.item_compra")
+    assert table.scan().to_arrow()["_batch_id"].to_pylist() == [
+        "manual__2026-12-02"
+    ]
+    summary = table.current_snapshot().summary
+    assert summary["batch-id"] == "manual__2026-12-02"

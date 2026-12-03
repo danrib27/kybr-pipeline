@@ -37,9 +37,9 @@ def frozen_clock(monkeypatch):
     monkeypatch.setattr(scripts, "datetime", FrozenDatetime)
 
 
-def monthly_args(ref_ini=None, ref_fin=None):
+def monthly_args(ref_ini=None, ref_fin=None, batch_id=None):
     return argparse.Namespace(
-        endpoint="compras", ref_ini=ref_ini, ref_fin=ref_fin
+        endpoint="compras", ref_ini=ref_ini, ref_fin=ref_fin, batch_id=batch_id
     )
 
 
@@ -238,8 +238,8 @@ def raw_keys(monkeypatch):
     return SimpleNamespace(keys=keys, calls=calls)
 
 
-def load_snapshot_args(ref=None):
-    return argparse.Namespace(endpoint="ceis", ref=ref)
+def load_snapshot_args(ref=None, batch_id=None):
+    return argparse.Namespace(endpoint="ceis", ref=ref, batch_id=batch_id)
 
 
 def test_load_snapshot_loads_the_given_day(pipeline, raw_keys):
@@ -272,3 +272,15 @@ def test_load_snapshot_rejects_an_invalid_day(pipeline, raw_keys):
         scripts.load_snapshot(load_snapshot_args("202611"))
 
     assert pipeline.loads == []
+
+
+def test_load_monthly_gives_every_month_the_batch_id(pipeline):
+    scripts.load_monthly(monthly_args("202512", "202601", batch_id="run-1"))
+
+    assert pipeline.batch_ids == ["run-1", "run-1"]
+
+
+def test_load_snapshot_passes_the_batch_id(pipeline, raw_keys):
+    scripts.load_snapshot(load_snapshot_args("20261118", batch_id="run-1"))
+
+    assert pipeline.batch_ids == ["run-1"]

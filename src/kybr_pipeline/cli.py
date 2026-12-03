@@ -102,6 +102,10 @@ load_monthly.add_argument(
     "--ref-fin",
     help="the last month, as YYYYMM; defaults to the current month",
 )
+load_monthly.add_argument(
+    "--batch-id",
+    help="the id of this load, as an Airflow run_id; defaults to a new UUID",
+)
 load_monthly.set_defaults(func=scripts.load_monthly)
 
 load_snapshot = load_subparsers.add_parser(
@@ -120,6 +124,10 @@ load_snapshot.add_argument(
     "-r",
     "--ref",
     help="the day, as YYYYMMDD; defaults to the latest file in raw/",
+)
+load_snapshot.add_argument(
+    "--batch-id",
+    help="the id of this load, as an Airflow run_id; defaults to a new UUID",
 )
 load_snapshot.set_defaults(func=scripts.load_snapshot)
 

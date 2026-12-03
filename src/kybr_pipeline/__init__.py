@@ -154,16 +154,27 @@ class Pipeline:
 
         return self
 
-    def load(self, endpoint: str, ref: str) -> Self:
+    def load(
+        self, endpoint: str, ref: str, batch_id: str | None = None
+    ) -> Self:
         """Load one raw zip from S3 into the bronze tables of its data set.
 
         Reads `raw/<endpoint>/<ref>_*.zip`, types the CSV of each table
         (see `kybr_pipeline.bronze`) and, in each table, overwrites the
         rows whose `_ref` is `ref`, so a reference loaded again replaces
-        the earlier load instead of adding to it. Every file is read
-        and typed before the first write, so a bad file writes nothing.
-        The audit columns are the upload time of the zip, its S3 URI, a
-        new id for this load and `ref`.
+        the earlier load instead of adding to it.
+
+        Every file is read and typed, and every table opened, before the
+        first write, so a bad file or a missing table writes nothing.
+        That covers the validation, not the writes: the tables are
+        written one by one, with no transaction across them, so a
+        failure while writing (a network error on the third table)
+        leaves the tables before it with the new load and the others
+        with the old one. Loading the reference again repairs it.
+
+        The audit columns are the upload time of the zip, its S3 URI,
+        `batch_id` and `ref`. The batch id is also recorded in the
+        Iceberg snapshot of each write, as its `batch-id` property.
 
         Logs one INFO line per table with its rows, and one for the
         load with the elapsed time.
@@ -171,6 +182,9 @@ class Pipeline:
         Args:
             endpoint: The data set, a key of `configs.SCHEMAS`.
             ref: The reference, as 'YYYYMM' or 'YYYYMMDD'.
+            batch_id: The id of this load, as the `run_id` of the
+                Airflow run, so a row leads to the logs of its run. A new
+                UUID when not given.
 
         Returns:
             The pipeline itself, to chain calls.
@@ -187,9 +201,12 @@ class Pipeline:
         bucket = configs.BUCKET_NAME
         raw = read_raw_file(bucket, f"raw/{endpoint}/{ref}_")
         audit = Audit(
+            # The upload time, right after the download. It would stop
+            # being the download time (ADR-005) if the object were
+            # copied, or restored from an older version.
             ingested_at=raw.last_modified,
             source_file=f"s3://{bucket}/{raw.key}",
-            batch_id=uuid.uuid4().hex,
+            batch_id=batch_id or uuid.uuid4().hex,
             ref=ref,
         )
         tables = configs.SCHEMAS[endpoint]
@@ -222,7 +239,9 @@ class Pipeline:
                     "ignore", "Delete operation did not match any records"
                 )
                 targets[name].overwrite(
-                    arrow, overwrite_filter=EqualTo("_ref", ref)
+                    arrow,
+                    overwrite_filter=EqualTo("_ref", ref),
+                    snapshot_properties={"batch-id": audit.batch_id},
                 )
             logger.info(
                 "%s %s: %d rows -> %s.%s",

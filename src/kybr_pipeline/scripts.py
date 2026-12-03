@@ -1,4 +1,5 @@
 import argparse
+import functools
 import logging
 from collections.abc import Callable
 from datetime import datetime, timedelta
@@ -171,11 +172,12 @@ def load_monthly(args: argparse.Namespace) -> None:
     """Run `load monthly`: load every month in the range into bronze.
 
     A missing reference defaults to the current month in Belém. A
-    failed month is logged before its error stops the backfill.
+    failed month is logged before its error stops the backfill. Every
+    month gets the batch id given, or a new one of its own.
 
     Args:
-        args: The parsed command line, with `endpoint`, `ref_ini` and
-            `ref_fin`.
+        args: The parsed command line, with `endpoint`, `ref_ini`,
+            `ref_fin` and `batch_id`.
 
     Raises:
         InvalidReferenceError: If a reference is invalid or ref_ini comes
@@ -189,7 +191,8 @@ def load_monthly(args: argparse.Namespace) -> None:
         references[0],
         references[-1],
     )
-    run_months(Pipeline().load, args.endpoint, references)
+    load = functools.partial(Pipeline().load, batch_id=args.batch_id)
+    run_months(load, args.endpoint, references)
 
 
 def load_snapshot(args: argparse.Namespace) -> None:
@@ -198,7 +201,8 @@ def load_snapshot(args: argparse.Namespace) -> None:
     Without `--ref`, it loads the latest file in the raw zone.
 
     Args:
-        args: The parsed command line, with `endpoint` and `ref`.
+        args: The parsed command line, with `endpoint`, `ref` and
+            `batch_id`.
 
     Raises:
         InvalidReferenceError: If the reference is not a real day.
@@ -218,4 +222,4 @@ def load_snapshot(args: argparse.Namespace) -> None:
         ref = keys[-1].removeprefix(prefix).split("_")[0]
 
     validate_ref(ref, "%Y%m%d")
-    Pipeline().load(args.endpoint, ref)
+    Pipeline().load(args.endpoint, ref, batch_id=args.batch_id)

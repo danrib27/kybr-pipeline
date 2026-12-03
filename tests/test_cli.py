@@ -185,3 +185,19 @@ def test_load_errors_exit_with_their_message(
 
     assert excinfo.value.code == 1
     assert capsys.readouterr().err.endswith(f"kybr-pipeline: error: {error}\n")
+
+
+def test_load_passes_the_batch_id(monkeypatch, pipeline):
+    run(
+        monkeypatch,
+        "load",
+        "snapshot",
+        "-l",
+        "ceis",
+        "-r",
+        "20261119",
+        "--batch-id",
+        "run-1",
+    )
+
+    assert pipeline.batch_ids == ["run-1"]
