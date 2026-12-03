@@ -2,11 +2,13 @@ import argparse
 import logging
 from datetime import UTC, datetime
 from http import HTTPStatus
+from types import SimpleNamespace
 
 import pytest
 import requests
 
-from kybr_pipeline import scripts
+from kybr_pipeline import configs, scripts
+from kybr_pipeline.transfer import RawFileNotFoundError
 
 # 2026-11-05 01:00 UTC is still 2026-11-04 in Belém (UTC-3).
 NOW_UTC = datetime(2026, 11, 5, 1, 0, tzinfo=UTC)
@@ -170,3 +172,103 @@ def test_ingest_snapshot_does_not_warn_without_a_fallback(pipeline, caplog):
     scripts.ingest_snapshot(snapshot_args())
 
     assert caplog.records == []
+
+
+def test_validate_ref_accepts_a_real_day():
+    scripts.validate_ref("20261119", "%Y%m%d")
+
+
+@pytest.mark.parametrize(
+    "ref",
+    [
+        pytest.param("202611", id="a month"),
+        pytest.param("2026-11-19", id="separator"),
+    ],
+)
+def test_validate_ref_rejects_an_invalid_day(ref):
+    with pytest.raises(scripts.InvalidReferenceError, match="YYYYMMDD"):
+        scripts.validate_ref(ref, "%Y%m%d")
+
+
+def test_load_monthly_loads_every_month_in_the_range(pipeline):
+    scripts.load_monthly(monthly_args("202512", "202602"))
+
+    assert pipeline.loads == [
+        ("compras", "202512"),
+        ("compras", "202601"),
+        ("compras", "202602"),
+    ]
+    assert pipeline.calls == []
+
+
+def test_load_monthly_defaults_to_the_current_month_in_belem(pipeline):
+    scripts.load_monthly(monthly_args())
+
+    assert pipeline.loads == [("compras", "202611")]
+
+
+def test_load_monthly_rejects_an_invalid_reference(pipeline):
+    with pytest.raises(scripts.InvalidReferenceError):
+        scripts.load_monthly(monthly_args("202413"))
+
+    assert pipeline.loads == []
+
+
+def test_load_monthly_logs_the_failed_month_and_stops(pipeline, caplog):
+    pipeline.errors["202601"] = RuntimeError("boom")
+
+    with pytest.raises(RuntimeError, match="boom"):
+        scripts.load_monthly(monthly_args("202512", "202602"))
+
+    assert pipeline.loads == [("compras", "202512"), ("compras", "202601")]
+    assert "compras 202601 failed: RuntimeError('boom')" in caplog.messages
+
+
+@pytest.fixture
+def raw_keys(monkeypatch):
+    """Stand in for `list_keys`, giving the keys in the list it returns."""
+    keys: list[str] = []
+    calls: list[tuple[str, str]] = []
+
+    def list_keys(bucket_name, prefix):
+        calls.append((bucket_name, prefix))
+        return sorted(keys)
+
+    monkeypatch.setattr(scripts, "list_keys", list_keys)
+    return SimpleNamespace(keys=keys, calls=calls)
+
+
+def load_snapshot_args(ref=None):
+    return argparse.Namespace(endpoint="ceis", ref=ref)
+
+
+def test_load_snapshot_loads_the_given_day(pipeline, raw_keys):
+    scripts.load_snapshot(load_snapshot_args("20261118"))
+
+    assert pipeline.loads == [("ceis", "20261118")]
+    assert raw_keys.calls == []
+
+
+def test_load_snapshot_defaults_to_the_latest_raw_file(pipeline, raw_keys):
+    raw_keys.keys.extend(
+        ["raw/ceis/20261120_CEIS.zip", "raw/ceis/20261119_CEIS.zip"]
+    )
+
+    scripts.load_snapshot(load_snapshot_args())
+
+    assert pipeline.loads == [("ceis", "20261120")]
+    assert raw_keys.calls == [(configs.BUCKET_NAME, "raw/ceis/")]
+
+
+def test_load_snapshot_fails_without_a_raw_file(pipeline, raw_keys):
+    with pytest.raises(RawFileNotFoundError, match=r"raw/ceis/;.*ingest"):
+        scripts.load_snapshot(load_snapshot_args())
+
+    assert pipeline.loads == []
+
+
+def test_load_snapshot_rejects_an_invalid_day(pipeline, raw_keys):
+    with pytest.raises(scripts.InvalidReferenceError, match="YYYYMMDD"):
+        scripts.load_snapshot(load_snapshot_args("202611"))
+
+    assert pipeline.loads == []

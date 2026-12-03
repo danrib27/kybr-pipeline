@@ -1,8 +1,15 @@
 import argparse
 from importlib.metadata import version
 
-from kybr_pipeline import MissingDatabaseError, configs, scripts
+from kybr_pipeline import (
+    MissingDatabaseError,
+    MissingTableError,
+    configs,
+    scripts,
+)
+from kybr_pipeline.bronze import SourceFormatError
 from kybr_pipeline.logs import configure_logging
+from kybr_pipeline.transfer import RawFileNotFoundError
 
 parser = argparse.ArgumentParser(
     prog="kybr-pipeline",
@@ -67,6 +74,55 @@ snapshot.add_argument(
 )
 snapshot.set_defaults(func=scripts.ingest_snapshot)
 
+load = subparsers.add_parser(
+    "load",
+    help="load a raw zip from S3 into the bronze tables of its data set",
+)
+load_subparsers = load.add_subparsers(dest="kind", required=True)
+
+load_monthly = load_subparsers.add_parser(
+    "monthly",
+    help="data sets with one file per month, such as compras",
+)
+load_monthly.add_argument(
+    "-l",
+    "--label",
+    dest="endpoint",
+    required=True,
+    choices=configs.MONTHLY_ENDPOINTS,
+    help="the data set to load",
+)
+load_monthly.add_argument(
+    "-i",
+    "--ref-ini",
+    help="the first month, as YYYYMM; defaults to the current month",
+)
+load_monthly.add_argument(
+    "-f",
+    "--ref-fin",
+    help="the last month, as YYYYMM; defaults to the current month",
+)
+load_monthly.set_defaults(func=scripts.load_monthly)
+
+load_snapshot = load_subparsers.add_parser(
+    "snapshot",
+    help="data sets with only the latest day's file, such as ceis",
+)
+load_snapshot.add_argument(
+    "-l",
+    "--label",
+    dest="endpoint",
+    required=True,
+    choices=configs.SNAPSHOT_ENDPOINTS,
+    help="the data set to load",
+)
+load_snapshot.add_argument(
+    "-r",
+    "--ref",
+    help="the day, as YYYYMMDD; defaults to the latest file in raw/",
+)
+load_snapshot.set_defaults(func=scripts.load_snapshot)
+
 setup = subparsers.add_parser(
     "setup",
     help="create the bronze tables that don't exist yet",
@@ -79,8 +135,9 @@ def main() -> None:
 
     Each subcommand calls its function in `kybr_pipeline.scripts`. An
     invalid reference ends with a usage error, like any other bad
-    argument. A missing bronze database ends with its message and exit
-    status 1.
+    argument. A missing bronze database or table, a missing raw file
+    and a raw file that does not match `config.yaml` end with their
+    message and exit status 1.
     """
     args = parser.parse_args()
     try:
@@ -95,7 +152,12 @@ def main() -> None:
     except scripts.InvalidReferenceError as e:
         parser.error(str(e))
 
-    except MissingDatabaseError as e:
+    except (
+        MissingDatabaseError,
+        MissingTableError,
+        RawFileNotFoundError,
+        SourceFormatError,
+    ) as e:
         parser.exit(1, f"{parser.prog}: error: {e}\n")
 
 
