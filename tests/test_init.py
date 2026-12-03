@@ -1,14 +1,25 @@
 import logging
 import re
+from datetime import UTC, datetime
+from decimal import Decimal
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 import requests
+from pyiceberg.catalog.sql import SqlCatalog
 from pyiceberg.exceptions import NoSuchNamespaceError, NoSuchTableError
 from pyiceberg.schema import Schema
 
 import kybr_pipeline
-from kybr_pipeline import MissingDatabaseError, Pipeline, configs
+from kybr_pipeline import (
+    MissingDatabaseError,
+    MissingTableError,
+    Pipeline,
+    configs,
+)
+from kybr_pipeline.bronze import SourceFormatError
+from kybr_pipeline.transfer import RawFile, RawFileNotFoundError
 from kybr_pipeline.utils import to_iceberg_schema
 
 
@@ -271,3 +282,200 @@ def test_setup_fails_when_the_database_is_missing(catalog):
         Pipeline().setup()
 
     assert catalog.created == []
+
+
+LOADED_AT = datetime(2026, 11, 19, 16, 24, tzinfo=UTC)
+
+
+def item_compra_row(codigo, valor="1,00"):
+    """Give a row of `ItemCompra` with this item code and value."""
+    return [
+        "26000",
+        "MEC",
+        "150002",
+        "UG",
+        "000012024",
+        codigo,
+        "Item",
+        "",
+        "2",
+        valor,
+    ]
+
+
+@pytest.fixture
+def bronze_catalog(monkeypatch, tmp_path):
+    """Give a PyIceberg SQL catalog with every bronze table, empty.
+
+    `Pipeline.load` gets it in place of the Glue catalog.
+    """
+    catalog = SqlCatalog(
+        "test",
+        uri=f"sqlite:///{tmp_path / 'catalog.db'}",
+        warehouse=tmp_path.as_uri(),
+    )
+    catalog.create_namespace("bronze")
+    for table in BRONZE_TABLES:
+        catalog.create_table(
+            f"bronze.{table['name']}", schema=to_iceberg_schema(table)
+        )
+    monkeypatch.setattr(
+        kybr_pipeline, "load_catalog", lambda *_, **__: catalog
+    )
+    return catalog
+
+
+@pytest.fixture
+def raw_zone(monkeypatch, make_zip):
+    """Stand in for the raw zone, as zips by S3 prefix.
+
+    `put(ref, rows)` stores the compras zip of a reference, with the
+    rows of each table by name.
+    """
+    files: dict[str, RawFile] = {}
+
+    def put(ref, rows=None, tables=configs.COMPRAS_SCHEMAS):
+        key = f"raw/compras/{ref}_Compras.zip"
+        files[f"raw/compras/{ref}_"] = RawFile(
+            key, make_zip(ref, tables, rows), LOADED_AT
+        )
+
+    def read_raw_file(bucket_name, prefix):
+        assert bucket_name == configs.BUCKET_NAME
+        try:
+            return files[prefix]
+
+        except KeyError as e:
+            raise RawFileNotFoundError(prefix) from e
+
+    monkeypatch.setattr(kybr_pipeline, "read_raw_file", read_raw_file)
+    return SimpleNamespace(put=put)
+
+
+def scan(catalog, name):
+    return catalog.load_table(f"bronze.{name}").scan().to_arrow()
+
+
+def test_load_writes_every_table_of_the_data_set(bronze_catalog, raw_zone):
+    raw_zone.put(
+        "202402",
+        {"item_compra": [item_compra_row("1"), item_compra_row("2")]},
+    )
+
+    Pipeline().load("compras", "202402")
+
+    assert scan(bronze_catalog, "item_compra").num_rows == 2
+    for name in ("compras", "termo_aditivo", "apostilamento"):
+        assert scan(bronze_catalog, name).num_rows == 0
+    assert scan(bronze_catalog, "licitacao").num_rows == 0
+
+
+def test_load_types_the_rows_and_fills_the_audit_columns(
+    bronze_catalog, raw_zone
+):
+    raw_zone.put("202402", {"item_compra": [item_compra_row("1", "3,36")]})
+
+    Pipeline().load("compras", "202402")
+
+    row = scan(bronze_catalog, "item_compra").to_pylist()[0]
+    assert row["quantidade_item"] == 2
+    assert row["valor_item"] == Decimal("3.36")
+    assert row["descricao_complementar_item_compra"] is None
+    assert row["_ingested_at"] == LOADED_AT
+    assert row["_source_file"] == (
+        f"s3://{configs.BUCKET_NAME}/raw/compras/202402_Compras.zip"
+    )
+    assert re.fullmatch(r"[0-9a-f]{32}", row["_batch_id"])
+    assert row["_ref"] == "202402"
+
+
+def test_load_again_replaces_the_rows_of_the_reference(
+    bronze_catalog, raw_zone
+):
+    raw_zone.put("202402", {"item_compra": [item_compra_row("1")]})
+    raw_zone.put("202403", {"item_compra": [item_compra_row("9")]})
+    Pipeline().load("compras", "202402")
+    Pipeline().load("compras", "202403")
+    raw_zone.put(
+        "202402",
+        {"item_compra": [item_compra_row("1"), item_compra_row("2")]},
+    )
+
+    Pipeline().load("compras", "202402")
+    Pipeline().load("compras", "202402")
+
+    rows = scan(bronze_catalog, "item_compra").to_pylist()
+    assert sorted((r["_ref"], r["codigo_item_compra"]) for r in rows) == [
+        ("202402", "1"),
+        ("202402", "2"),
+        ("202403", "9"),
+    ]
+
+
+def test_load_logs_the_rows_of_each_table(bronze_catalog, raw_zone, caplog):
+    caplog.set_level(logging.INFO, logger="kybr_pipeline")
+    raw_zone.put("202402", {"item_compra": [item_compra_row("1")]})
+
+    Pipeline().load("compras", "202402")
+
+    assert caplog.messages[:4] == [
+        "compras 202402: 0 rows -> bronze.compras",
+        "compras 202402: 1 rows -> bronze.item_compra",
+        "compras 202402: 0 rows -> bronze.termo_aditivo",
+        "compras 202402: 0 rows -> bronze.apostilamento",
+    ]
+    assert re.fullmatch(
+        r"compras 202402: loaded s3://\S+ \(batch [0-9a-f]{32}\) in \S+s",
+        caplog.messages[4],
+    )
+
+
+def test_load_fails_naming_setup_and_writes_nothing_when_a_table_is_missing(
+    bronze_catalog, raw_zone
+):
+    bronze_catalog.drop_table("bronze.apostilamento")
+    raw_zone.put("202402", {"item_compra": [item_compra_row("1")]})
+
+    with pytest.raises(
+        MissingTableError, match=r"'bronze\.apostilamento'.*setup"
+    ):
+        Pipeline().load("compras", "202402")
+
+    assert scan(bronze_catalog, "item_compra").num_rows == 0
+
+
+def test_load_writes_nothing_when_a_file_does_not_parse(
+    bronze_catalog, raw_zone
+):
+    raw_zone.put(
+        "202402",
+        {
+            "compras": [["x"] * 11 + ["31/02/2024"] + ["x"] * 12],
+            "item_compra": [item_compra_row("1")],
+        },
+    )
+
+    with pytest.raises(SourceFormatError, match="compras"):
+        Pipeline().load("compras", "202402")
+
+    assert scan(bronze_catalog, "item_compra").num_rows == 0
+
+
+def test_load_fails_when_the_raw_file_is_missing(bronze_catalog, raw_zone):
+    with pytest.raises(RawFileNotFoundError):
+        Pipeline().load("compras", "202402")
+
+
+def test_load_writes_the_given_batch_id_to_the_rows_and_the_snapshot(
+    bronze_catalog, raw_zone
+):
+    raw_zone.put("202402", {"item_compra": [item_compra_row("1")]})
+
+    Pipeline().load("compras", "202402", batch_id="manual__2026-12-02")
+
+    table = bronze_catalog.load_table("bronze.item_compra")
+    assert table.scan().to_arrow()["_batch_id"].to_pylist() == [
+        "manual__2026-12-02"
+    ]
+    summary = table.current_snapshot().summary
+    assert summary["batch-id"] == "manual__2026-12-02"

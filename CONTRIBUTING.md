@@ -66,6 +66,30 @@ or bring it in with an `import` block, before the first `apply`.
    or changed in `config.yaml` does not reach it. If the database is
    missing, the command fails and says so: apply step 2 first.
 
+5. Load the raw zips into the bronze tables, after `ingest` put them
+   in `raw/`:
+
+   ```sh
+   make run ARGS="load monthly -l compras -i 202402 -f 202404"
+   make run ARGS="load snapshot -l ceis"
+   ```
+
+   Each run replaces the rows of its reference (`_ref`), so loading a
+   month again does not duplicate it. `load snapshot` takes the latest
+   day in `raw/`, or the one given with `-r YYYYMMDD`. Every CSV of the
+   zip is typed before the first write, so a file that does not match
+   `config.yaml` (another header, a value of another type) fails the
+   load with nothing written. A missing table fails naming `setup`.
+
+   That covers the validation, not the writes: the tables of a data
+   set are written one by one, with no transaction across them, so a
+   failure while writing (a network error) can leave some tables with
+   the new load and others with the old one. Load the reference again
+   to repair it.
+
+   `--batch-id` sets `_batch_id`, as the `run_id` of an Airflow run;
+   each load gets a new UUID when it is not given.
+
 The region is the `region` variable (`us-east-1` by default). The
 backend in `infra/terraform.tf` cannot read variables, so a new region
 also goes there, in `infra/bootstrap` and in `glue.region` of
@@ -97,10 +121,12 @@ request, without AWS credentials.
 | `make explore` | installs Jupyter and Polars and strips notebook outputs on `git add` |
 
 The CLI needs a subcommand, so `make run` takes it in `ARGS`. For
-example, to ingest `compras` from 2024-02 to 2024-04:
+example, to ingest `compras` from 2024-02 to 2024-04 and load it into
+bronze:
 
 ```sh
 make run ARGS="ingest monthly -l compras -i 202402 -f 202404"
+make run ARGS="load monthly -l compras -i 202402 -f 202404"
 ```
 
 Dependencies are added with `uv add <package>` (or `uv add --dev`),
@@ -157,6 +183,14 @@ Tests and local runs ingest a small sample, never the whole history:
   (HTTP 405) for some minutes.
 - The portal publishes the monthly files months late, and a month not
   published yet answers HTTP 403.
+
+### What to test
+
+Test the project's own logic and decisions, not Python or its
+libraries: a test that `strptime` rejects 31 February, or that Polars
+fails to cast `"1,5"` to an integer, only checks the library. Where the
+code wraps a library's behaviour, such as turning a Polars error into
+`SourceFormatError`, one test of the wrapping is enough.
 
 ### Notebooks
 

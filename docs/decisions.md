@@ -8,7 +8,7 @@ one; the old ADR only gets its status updated.
 ## ADR-001: Replace staging/archive tables with Iceberg and partition-aware orchestration
 
 - **Status:** Accepted; the orchestrator is amended by ADR-002, the
-  audit columns by ADR-005
+  audit columns by ADR-005, the bronze overwrite by ADR-006
 - **Date:** 2026-11-01
 
 ### Context
@@ -55,7 +55,7 @@ snapshots.
 
 ## ADR-002: Orchestrate with Airflow instead of Dagster
 
-- **Status:** Accepted
+- **Status:** Accepted; the bronze overwrite is amended by ADR-006
 - **Date:** 2026-11-07
 - **Amends:** ADR-001
 
@@ -248,3 +248,62 @@ types:
   file names.
 - ⚠️ `_ref` has two formats, by cadence; comparing references only
   makes sense within one data set.
+
+## ADR-006: Unpartitioned bronze tables, overwritten by `_ref`
+
+- **Status:** Accepted
+- **Date:** 2026-12-02
+- **Amends:** ADR-001, ADR-002
+
+### Context
+
+ADR-001 and ADR-002 reprocess a batch by overwriting its Iceberg
+partition. The bronze tables are small: a month of `compras` is about
+10 MB of CSV across its four files, a month of `licitacoes` about
+60 MB, and a snapshot of `ceis` about 34 MB (see `docs/data/`). A
+partition per month or per day would split each table into files of
+a few megabytes or less, which slows every query down with more
+files and metadata to read, for no pruning that the volume needs.
+
+ADR-005 gives every row `_ref`, the reference of its file, so the rows
+of a batch can be found without a partition.
+
+### Decision
+
+Create the bronze tables with no partition, and load each reference
+with an Iceberg overwrite filtered on `_ref`
+(`overwrite_filter=EqualTo("_ref", ref)` in PyIceberg): in one commit,
+it deletes the rows of the reference and appends the new ones. A
+reference loaded again replaces its earlier load, from the same zip or
+a newer one.
+
+The snapshots (`ceis`, `cnep`) follow the same rule: each day loaded
+is kept under its `_ref`, and a query reads the latest one.
+
+### Alternatives considered
+
+- **A partition on `_ref`, or on the month of a date column:** the
+  overwrite would replace whole files, but at this volume every
+  partition would hold one small file, and the pruning saves little.
+  Iceberg can add the partition later (partition evolution) without
+  rewriting the data written so far.
+- **Append only, deduplicated in dbt:** the simplest write, but every
+  reload would grow the table and every model would need to pick the
+  latest load of each reference.
+
+### Consequences
+
+- ✅ Reloading a reference is idempotent, the same in every table.
+- ✅ Few, larger files per table, cheaper for Athena to plan and scan.
+- ⚠️ The overwrite reads the table's metadata to find the files that
+  hold the reference, and rewrites those that also hold other ones; a
+  cost that grows with the table, small at the volume of `docs/data/`.
+- ⚠️ Each table commits on its own: PyIceberg has no transaction
+  across tables, so a load that fails while writing the third of the
+  four `compras` tables leaves the first two with the new reference.
+  Reloading the reference repairs it, since the overwrite is
+  idempotent.
+- ⚠️ The snapshot tables grow by a full copy of the list for each day
+  loaded; old days can be deleted, by `_ref`, if that grows too much.
+- ⚠️ Revisit if a table outgrows a few GB, adding a partition on
+  `_ref` or on the month of a date column.

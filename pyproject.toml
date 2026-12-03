@@ -1,6 +1,6 @@
 [project]
 name = "kybr-pipeline"
-version = "0.4.0"
+version = "0.5.0"
 description = "Know-Your-Business Pipeline for Brazil."
 readme = "README.md"
 authors = [
@@ -10,6 +10,7 @@ requires-python = ">=3.12"
 dependencies = [
     "boto3>=1.43.123",
     "humanfriendly>=10.0",
+    "polars>=2.1.0",
     "pyiceberg[glue,pyarrow]>=0.12.0",
     "pyyaml>=6.0.3",
     "requests>=2.34.2",
@@ -24,6 +25,7 @@ build-backend = "uv_build"
 
 [dependency-groups]
 dev = [
+    "pyiceberg[sql-sqlite]>=0.12.0",
     "pytest>=9.2.0",
     "ruff>=0.17.3",
     "types-boto3[s3]>=1.43.123",

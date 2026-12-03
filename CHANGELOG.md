@@ -7,6 +7,49 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-02
+
+### Added
+
+- `kybr-pipeline load monthly -l <data set> -i YYYYMM -f YYYYMM` and
+  `load snapshot -l <data set> [-r YYYYMMDD]` (`make run ARGS="load
+  ..."`) load the raw zips of `raw/` into the bronze Iceberg tables:
+  each CSV of the zip is read with Polars, typed as in `config.yaml`
+  (dates from `dd/mm/yyyy`, decimals from a comma, empty values as
+  null) and given the audit columns `_ingested_at` (upload time of the
+  zip), `_source_file`, `_batch_id` and `_ref`. Each table overwrites
+  only the rows of the reference, so a reload does not duplicate them.
+  Every file is typed before the first write: another header, a value
+  of another type, or a decimal with more places than its scale fails
+  the load with nothing written; the tables are then written one by
+  one, with no transaction across them, so a failure while writing is
+  repaired by loading the reference again. A missing table fails
+  naming `setup`. `load snapshot` defaults to the latest day in
+  `raw/`. `--batch-id` sets `_batch_id`, as an Airflow `run_id`, and
+  is also recorded in each Iceberg snapshot; a new UUID otherwise.
+  ([#11](https://github.com/danrib27/kybr-pipeline/issues/11),
+  [812a786](https://github.com/danrib27/kybr-pipeline/commit/812a7868fa6b7acdcf117e5483071a363b5a33ac),
+  [fa12fb3](https://github.com/danrib27/kybr-pipeline/commit/fa12fb3a53fc821d672de31a3c02e00ab383689c),
+  [4e12eb6](https://github.com/danrib27/kybr-pipeline/commit/4e12eb6e3524d71ad14708d82859300fa7b2a2f5),
+  [28358a8](https://github.com/danrib27/kybr-pipeline/commit/28358a81aa8c5b90c59143415b3fb795b73b535a),
+  [1755ca8](https://github.com/danrib27/kybr-pipeline/commit/1755ca85c13876080755128bb11426a50a44fff9))
+- A `file` key per table in `schemas` of `config.yaml`: the name of
+  its CSV in the zip, as `ItemLicitação` for `<ref>_ItemLicitação.csv`.
+  ([#11](https://github.com/danrib27/kybr-pipeline/issues/11),
+  [b6e971b](https://github.com/danrib27/kybr-pipeline/commit/b6e971b1b76e36ca714fba38e3ea0dcd1f1733df))
+- ADR-006: unpartitioned bronze tables, overwritten by `_ref`. It
+  amends ADR-001 and ADR-002.
+  ([#11](https://github.com/danrib27/kybr-pipeline/issues/11),
+  [a591681](https://github.com/danrib27/kybr-pipeline/commit/a591681d7d27844f631daeed9aae37fa1df466fc))
+- Polars as a dependency, and `pyiceberg[sql-sqlite]` as a dev one,
+  for tests that write Iceberg tables to PyIceberg's SQL catalog,
+  with no AWS.
+  ([#11](https://github.com/danrib27/kybr-pipeline/issues/11),
+  [05be881](https://github.com/danrib27/kybr-pipeline/commit/05be881819851c870ea80ea886ded2a09b681757))
+- A rule in `AGENTS.md` and `CONTRIBUTING.md`: tests check the
+  project's own logic, not that Python or a library works.
+  ([4a090ff](https://github.com/danrib27/kybr-pipeline/commit/4a090ff4258215698bda60ff4cd3252718eb5365))
+
 ## [0.4.0] - 2026-11-29
 
 ### Added

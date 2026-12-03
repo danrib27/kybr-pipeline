@@ -36,3 +36,16 @@ def test_table_names_are_unique_across_data_sets():
     names = TABLE_NAMES
 
     assert len(names) == len(set(names))
+
+
+def test_every_endpoint_has_its_schemas():
+    assert sorted(configs.SCHEMAS) == sorted(
+        configs.MONTHLY_ENDPOINTS + configs.SNAPSHOT_ENDPOINTS
+    )
+
+
+def test_file_names_are_unique_within_a_data_set():
+    for tables in configs.SCHEMAS.values():
+        files = [table["file"] for table in tables]
+
+        assert len(files) == len(set(files))

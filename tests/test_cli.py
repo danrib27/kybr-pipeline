@@ -3,7 +3,14 @@ from unittest.mock import create_autospec
 
 import pytest
 
-from kybr_pipeline import MissingDatabaseError, Pipeline, cli
+from kybr_pipeline import (
+    MissingDatabaseError,
+    MissingTableError,
+    Pipeline,
+    cli,
+)
+from kybr_pipeline.bronze import SourceFormatError
+from kybr_pipeline.transfer import RawFileNotFoundError
 
 
 @pytest.fixture
@@ -120,3 +127,77 @@ def test_setup_missing_database_exits_with_its_message(
     assert capsys.readouterr().err == (
         "kybr-pipeline: error: no bronze database\n"
     )
+
+
+def test_load_monthly_runs_the_range(monkeypatch, pipeline):
+    run(
+        monkeypatch,
+        "load",
+        "monthly",
+        "-l",
+        "licitacoes",
+        "-i",
+        "202402",
+        "-f",
+        "202403",
+    )
+
+    assert pipeline.loads == [
+        ("licitacoes", "202402"),
+        ("licitacoes", "202403"),
+    ]
+
+
+def test_load_snapshot_runs_the_given_day(monkeypatch, pipeline):
+    run(monkeypatch, "load", "snapshot", "-l", "cnep", "-r", "20261119")
+
+    assert pipeline.loads == [("cnep", "20261119")]
+
+
+def test_load_invalid_reference_is_a_usage_error(
+    monkeypatch, pipeline, capsys
+):
+    with pytest.raises(SystemExit) as excinfo:
+        run(monkeypatch, "load", "snapshot", "-l", "ceis", "-r", "202611")
+
+    assert excinfo.value.code == 2
+    assert "invalid reference '202611': use YYYYMMDD" in (
+        capsys.readouterr().err
+    )
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        MissingTableError("no bronze.ceis table"),
+        RawFileNotFoundError("no raw file"),
+        SourceFormatError("bad header"),
+    ],
+    ids=["missing table", "missing raw file", "bad source file"],
+)
+def test_load_errors_exit_with_their_message(
+    monkeypatch, pipeline, capsys, error
+):
+    pipeline.errors["20261119"] = error
+
+    with pytest.raises(SystemExit) as excinfo:
+        run(monkeypatch, "load", "snapshot", "-l", "ceis", "-r", "20261119")
+
+    assert excinfo.value.code == 1
+    assert capsys.readouterr().err.endswith(f"kybr-pipeline: error: {error}\n")
+
+
+def test_load_passes_the_batch_id(monkeypatch, pipeline):
+    run(
+        monkeypatch,
+        "load",
+        "snapshot",
+        "-l",
+        "ceis",
+        "-r",
+        "20261119",
+        "--batch-id",
+        "run-1",
+    )
+
+    assert pipeline.batch_ids == ["run-1"]

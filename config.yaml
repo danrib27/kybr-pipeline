@@ -16,6 +16,7 @@ glue:
 schemas:
   compras:
     - name: compras
+      file: Compras  # the zip holds <ref>_<file>.csv, as 202402_Compras.csv
       columns:
         - name: 'Número do Contrato'
           bronze_name: numero_do_contrato
@@ -102,6 +103,7 @@ schemas:
           bronze_name: _ref
           type: string
     - name: item_compra
+      file: ItemCompra
       columns:
         - name: 'Código Órgão'
           bronze_name: codigo_orgao
@@ -146,6 +148,7 @@ schemas:
           bronze_name: _ref
           type: string
     - name: termo_aditivo
+      file: TermoAditivo
       columns:
         - name: 'Número Contrato'
           bronze_name: numero_contrato
@@ -190,6 +193,7 @@ schemas:
           bronze_name: _ref
           type: string
     - name: apostilamento
+      file: Apostilamento
       columns:
         - name: 'Número Contrato'
           bronze_name: numero_contrato
@@ -241,6 +245,7 @@ schemas:
           type: string
   licitacoes:
     - name: licitacao
+      file: Licitação
       columns:
         - name: 'Número Licitação'
           bronze_name: numero_licitacao
@@ -306,6 +311,7 @@ schemas:
           bronze_name: _ref
           type: string
     - name: item_licitacao
+      file: ItemLicitação
       columns:
         - name: 'Número Licitação'
           bronze_name: numero_licitacao
@@ -362,6 +368,7 @@ schemas:
           bronze_name: _ref
           type: string
     - name: participantes_licitacao
+      file: ParticipantesLicitação
       columns:
         - name: 'Número Licitação'
           bronze_name: numero_licitacao
@@ -415,6 +422,7 @@ schemas:
           bronze_name: _ref
           type: string
     - name: empenhos_relacionados
+      file: EmpenhosRelacionados
       columns:
         - name: 'Número Licitação'
           bronze_name: numero_licitacao
@@ -460,6 +468,7 @@ schemas:
           type: string
   ceis:
     - name: ceis
+      file: CEIS
       columns:
         - name: 'CADASTRO'
           bronze_name: cadastro
@@ -547,6 +556,7 @@ schemas:
           type: string
   cnep:
     - name: cnep
+      file: CNEP
       columns:
         - name: 'CADASTRO'
           bronze_name: cadastro
