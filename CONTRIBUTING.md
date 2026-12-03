@@ -66,6 +66,21 @@ or bring it in with an `import` block, before the first `apply`.
    or changed in `config.yaml` does not reach it. If the database is
    missing, the command fails and says so: apply step 2 first.
 
+5. Load the raw zips into the bronze tables, after `ingest` put them
+   in `raw/`:
+
+   ```sh
+   make run ARGS="load monthly -l compras -i 202402 -f 202404"
+   make run ARGS="load snapshot -l ceis"
+   ```
+
+   Each run replaces the rows of its reference (`_ref`), so loading a
+   month again does not duplicate it. `load snapshot` takes the latest
+   day in `raw/`, or the one given with `-r YYYYMMDD`. Every CSV of the
+   zip is typed before the first write, so a file that does not match
+   `config.yaml` (another header, a value of another type) fails the
+   load with nothing written. A missing table fails naming `setup`.
+
 The region is the `region` variable (`us-east-1` by default). The
 backend in `infra/terraform.tf` cannot read variables, so a new region
 also goes there, in `infra/bootstrap` and in `glue.region` of
@@ -97,10 +112,12 @@ request, without AWS credentials.
 | `make explore` | installs Jupyter and Polars and strips notebook outputs on `git add` |
 
 The CLI needs a subcommand, so `make run` takes it in `ARGS`. For
-example, to ingest `compras` from 2024-02 to 2024-04:
+example, to ingest `compras` from 2024-02 to 2024-04 and load it into
+bronze:
 
 ```sh
 make run ARGS="ingest monthly -l compras -i 202402 -f 202404"
+make run ARGS="load monthly -l compras -i 202402 -f 202404"
 ```
 
 Dependencies are added with `uv add <package>` (or `uv add --dev`),

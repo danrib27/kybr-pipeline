@@ -28,6 +28,8 @@ Today the code uses:
 - **Python 3.12** with `requests` and `boto3`, managed with `uv`
 - **AWS S3** for the raw zone, with **RustFS** as the local S3 in
   development
+- **Polars** to type the raw CSVs, and **PyIceberg** to write them to
+  **Apache Iceberg** bronze tables in the **AWS Glue** catalog
 - **Terraform** for the AWS side: S3, Glue Data Catalog, Athena and
   IAM
 - **Docker Compose** for the local services
@@ -59,12 +61,13 @@ The tools still to come are in the [roadmap](#roadmap).
   ([#9](https://github.com/danrib27/kybr-pipeline/issues/9))
 - [x] A [data dictionary](docs/data/README.md) for each data set
   ([#10](https://github.com/danrib27/kybr-pipeline/issues/10))
+- [x] Load the raw zips with **Polars** into **Apache Iceberg** bronze
+  tables, cataloged in **AWS Glue**, reloading a reference without
+  duplicating its rows
+  ([#11](https://github.com/danrib27/kybr-pipeline/issues/11))
 
 ### Next
 
-- [ ] Load the raw zips with **Polars** into **Apache Iceberg** bronze
-  tables, cataloged in **AWS Glue** and queried with **Athena**
-  ([#11](https://github.com/danrib27/kybr-pipeline/issues/11))
 - [ ] Ingest the CNPJ registry from Receita Federal
   ([#12](https://github.com/danrib27/kybr-pipeline/issues/12))
 - [ ] Build the staging, intermediate and supplier risk mart with
