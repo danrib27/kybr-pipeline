@@ -175,6 +175,14 @@ Tests and local runs ingest a small sample, never the whole history:
 - The portal publishes the monthly files months late, and a month not
   published yet answers HTTP 403.
 
+### What to test
+
+Test the project's own logic and decisions, not Python or its
+libraries: a test that `strptime` rejects 31 February, or that Polars
+fails to cast `"1,5"` to an integer, only checks the library. Where the
+code wraps a library's behaviour, such as turning a Polars error into
+`SourceFormatError`, one test of the wrapping is enough.
+
 ### Notebooks
 
 Data exploration lives in Jupyter notebooks in `notebooks/`, with the

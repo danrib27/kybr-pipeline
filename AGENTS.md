@@ -33,6 +33,12 @@ use `return None`.
 - Write Google-style docstrings for every public function and method.
 - Embrace idiomatic Python like comprehensions, generators, and decorators.
 
+## Tests
+
+- Test the project's own logic and decisions, never that Python, the
+  standard library or a third-party library works.
+- Don't write tautological tests.
+
 ## Project Structure
 
 - Don't create, install, remove packages or files without being asked.
