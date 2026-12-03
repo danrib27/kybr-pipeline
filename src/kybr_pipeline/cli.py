@@ -4,6 +4,7 @@ from importlib.metadata import version
 from kybr_pipeline import (
     MissingDatabaseError,
     MissingTableError,
+    SchemaMismatchError,
     configs,
     scripts,
 )
@@ -143,9 +144,9 @@ def main() -> None:
 
     Each subcommand calls its function in `kybr_pipeline.scripts`. An
     invalid reference ends with a usage error, like any other bad
-    argument. A missing bronze database or table, a missing raw file
-    and a raw file that does not match `config.yaml` end with their
-    message and exit status 1.
+    argument. A missing bronze database or table, a missing raw file,
+    and a raw file or bronze table that does not match `config.yaml`
+    end with their message and exit status 1.
     """
     args = parser.parse_args()
     try:
@@ -164,6 +165,7 @@ def main() -> None:
         MissingDatabaseError,
         MissingTableError,
         RawFileNotFoundError,
+        SchemaMismatchError,
         SourceFormatError,
     ) as e:
         parser.exit(1, f"{parser.prog}: error: {e}\n")

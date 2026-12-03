@@ -64,3 +64,47 @@ def to_iceberg_schema(table: Table) -> Schema:
             for field_id, column in enumerate(table["columns"], start=1)
         )
     )
+
+
+def compare_schemas(expected: Schema, actual: Schema) -> list[str]:
+    """Compare a table's schema with the one it should have.
+
+    Columns are matched by name. Field ids, nullability and the order
+    of the columns are not compared: PyIceberg writes by name, so the
+    order changes nothing in the data.
+
+    Args:
+        expected: The schema of `config.yaml`, from `to_iceberg_schema`.
+        actual: The schema of the table in the catalog.
+
+    Returns:
+        One line per column that differs, saying how: missing in the
+        table, not in `config.yaml`, or another type. Empty if the
+        schemas match.
+    """
+    expected_types = {f.name: f.field_type for f in expected.fields}
+    actual_types = {f.name: f.field_type for f in actual.fields}
+
+    # In config.yaml, not in the table: a column added to config.yaml
+    # but not to the table. PyIceberg would refuse the write.
+    differences = [
+        f"{name}: missing in the table"
+        for name in expected_types
+        if name not in actual_types
+    ]
+    # In the table, not in config.yaml: a column removed from
+    # config.yaml but not from the table. PyIceberg would write it as
+    # null, with no error. A rename shows up in both lists.
+    differences += [
+        f"{name}: not in config.yaml"
+        for name in actual_types
+        if name not in expected_types
+    ]
+    # In both, with another type.
+    differences += [
+        f"{name}: {actual_types[name]} in the table, {field_type} in "
+        "config.yaml"
+        for name, field_type in expected_types.items()
+        if name in actual_types and actual_types[name] != field_type
+    ]
+    return differences

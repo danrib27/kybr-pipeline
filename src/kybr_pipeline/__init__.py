@@ -14,7 +14,7 @@ from pyiceberg.expressions import EqualTo
 from kybr_pipeline import configs
 from kybr_pipeline.bronze import Audit, read_zip, to_arrow, to_bronze
 from kybr_pipeline.transfer import download_file, read_raw_file, upload_2_s3
-from kybr_pipeline.utils import to_iceberg_schema
+from kybr_pipeline.utils import compare_schemas, to_iceberg_schema
 
 logger = logging.getLogger(__name__)
 
@@ -25,6 +25,10 @@ class MissingDatabaseError(RuntimeError):
 
 class MissingTableError(RuntimeError):
     """A bronze table does not exist."""
+
+
+class SchemaMismatchError(RuntimeError):
+    """A bronze table differs from its schema in `config.yaml`."""
 
 
 def glue_catalog() -> Catalog:
@@ -164,11 +168,13 @@ class Pipeline:
         rows whose `_ref` is `ref`, so a reference loaded again replaces
         the earlier load instead of adding to it.
 
-        Every file is read and typed, and every table opened, before the
-        first write, so a bad file or a missing table writes nothing.
-        That covers the validation, not the writes: the tables are
-        written one by one, with no transaction across them, so a
-        failure while writing (a network error on the third table)
+        Every file is read and typed, every table opened and compared
+        with its schema in `config.yaml`, audit columns included, before
+        the first write, so a bad file, a missing table or a table that
+        differs writes nothing. A table is never changed to match
+        `config.yaml`. That covers the validation, not the writes: the
+        tables are written one by one, with no transaction across them,
+        so a failure while writing (a network error on the third table)
         leaves the tables before it with the new load and the others
         with the old one. Loading the reference again repairs it.
 
@@ -196,6 +202,10 @@ class Pipeline:
                 not match `config.yaml`.
             MissingTableError: If a bronze table does not exist. No
                 table is written then.
+            SchemaMismatchError: If a bronze table differs from its
+                schema in `config.yaml`: a column missing on either side
+                or of another type. The message names each table and
+                column. No table is written then.
         """
         start = time.perf_counter()
         bucket = configs.BUCKET_NAME
@@ -231,6 +241,24 @@ class Pipeline:
                     f"bronze table {identifier!r} does not exist; create "
                     "it with `kybr-pipeline setup`"
                 ) from e
+
+        failures = []
+        for table in tables:
+            differences = compare_schemas(
+                to_iceberg_schema(table), targets[table["name"]].schema()
+            )
+            if differences:
+                failures.append(
+                    "\n  - ".join(
+                        [f"{database}.{table['name']}:", *differences]
+                    )
+                )
+
+        if failures:
+            raise SchemaMismatchError(
+                f"{len(failures)} bronze table(s) don't match config.yaml; "
+                "see CONTRIBUTING.md:\n" + "\n".join(failures)
+            )
 
         for name, arrow in rows.items():
             with warnings.catch_warnings():

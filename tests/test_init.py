@@ -1,3 +1,4 @@
+import copy
 import logging
 import re
 from datetime import UTC, datetime
@@ -10,12 +11,14 @@ import requests
 from pyiceberg.catalog.sql import SqlCatalog
 from pyiceberg.exceptions import NoSuchNamespaceError, NoSuchTableError
 from pyiceberg.schema import Schema
+from pyiceberg.types import StringType
 
 import kybr_pipeline
 from kybr_pipeline import (
     MissingDatabaseError,
     MissingTableError,
     Pipeline,
+    SchemaMismatchError,
     configs,
 )
 from kybr_pipeline.bronze import SourceFormatError
@@ -479,3 +482,63 @@ def test_load_writes_the_given_batch_id_to_the_rows_and_the_snapshot(
     ]
     summary = table.current_snapshot().summary
     assert summary["batch-id"] == "manual__2026-12-02"
+
+
+# The tables are written in the order of config.yaml, so a change to the
+# last one shows that nothing is written before the check.
+@pytest.mark.parametrize(
+    ("change", "difference"),
+    [
+        pytest.param(
+            lambda update: update.add_column("extra", StringType()),
+            "extra: not in config.yaml",
+            id="column added to the table",
+        ),
+        pytest.param(
+            lambda update: update.delete_column("numero_contrato"),
+            "numero_contrato: missing in the table",
+            id="column removed from the table",
+        ),
+    ],
+)
+def test_load_fails_and_writes_nothing_when_a_table_differs(
+    bronze_catalog, raw_zone, change, difference
+):
+    table = bronze_catalog.load_table("bronze.apostilamento")
+    with table.update_schema() as update:
+        change(update)
+    schema = bronze_catalog.load_table("bronze.apostilamento").schema()
+    raw_zone.put("202402", {"item_compra": [item_compra_row("1")]})
+
+    with pytest.raises(SchemaMismatchError) as excinfo:
+        Pipeline().load("compras", "202402")
+
+    assert f"bronze.apostilamento:\n  - {difference}" in str(excinfo.value)
+    assert scan(bronze_catalog, "item_compra").num_rows == 0
+    assert bronze_catalog.load_table("bronze.apostilamento").schema() == schema
+
+
+def test_load_fails_and_writes_nothing_when_a_type_changes_in_the_config(
+    monkeypatch, bronze_catalog, raw_zone
+):
+    compras = copy.deepcopy(configs.SCHEMAS["compras"])
+    column = next(
+        c for c in compras[-1]["columns"] if c["type"].startswith("decimal")
+    )
+    column["type"] = "string"
+    monkeypatch.setitem(configs.SCHEMAS, "compras", compras)
+    raw_zone.put("202402", {"item_compra": [item_compra_row("1")]})
+    table_type = (
+        bronze_catalog.load_table("bronze.apostilamento")
+        .schema()
+        .find_type(column["bronze_name"])
+    )
+
+    with pytest.raises(SchemaMismatchError) as excinfo:
+        Pipeline().load("compras", "202402")
+
+    assert (
+        f"bronze.apostilamento:\n  - {column['bronze_name']}: {table_type} "
+        "in the table, string in config.yaml"
+    ) in str(excinfo.value)
+    assert scan(bronze_catalog, "item_compra").num_rows == 0
