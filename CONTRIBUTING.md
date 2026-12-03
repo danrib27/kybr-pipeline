@@ -81,6 +81,15 @@ or bring it in with an `import` block, before the first `apply`.
    `config.yaml` (another header, a value of another type) fails the
    load with nothing written. A missing table fails naming `setup`.
 
+   That covers the validation, not the writes: the tables of a data
+   set are written one by one, with no transaction across them, so a
+   failure while writing (a network error) can leave some tables with
+   the new load and others with the old one. Load the reference again
+   to repair it.
+
+   `--batch-id` sets `_batch_id`, as the `run_id` of an Airflow run;
+   each load gets a new UUID when it is not given.
+
 The region is the `region` variable (`us-east-1` by default). The
 backend in `infra/terraform.tf` cannot read variables, so a new region
 also goes there, in `infra/bootstrap` and in `glue.region` of

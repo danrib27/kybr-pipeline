@@ -21,13 +21,18 @@ and the project uses [Semantic Versioning](https://semver.org/).
   only the rows of the reference, so a reload does not duplicate them.
   Every file is typed before the first write: another header, a value
   of another type, or a decimal with more places than its scale fails
-  the load with nothing written. A missing table fails naming
-  `setup`. `load snapshot` defaults to the latest day in `raw/`.
+  the load with nothing written; the tables are then written one by
+  one, with no transaction across them, so a failure while writing is
+  repaired by loading the reference again. A missing table fails
+  naming `setup`. `load snapshot` defaults to the latest day in
+  `raw/`. `--batch-id` sets `_batch_id`, as an Airflow `run_id`, and
+  is also recorded in each Iceberg snapshot; a new UUID otherwise.
   ([#11](https://github.com/danrib27/kybr-pipeline/issues/11),
   [812a786](https://github.com/danrib27/kybr-pipeline/commit/812a7868fa6b7acdcf117e5483071a363b5a33ac),
   [fa12fb3](https://github.com/danrib27/kybr-pipeline/commit/fa12fb3a53fc821d672de31a3c02e00ab383689c),
   [4e12eb6](https://github.com/danrib27/kybr-pipeline/commit/4e12eb6e3524d71ad14708d82859300fa7b2a2f5),
-  [28358a8](https://github.com/danrib27/kybr-pipeline/commit/28358a81aa8c5b90c59143415b3fb795b73b535a))
+  [28358a8](https://github.com/danrib27/kybr-pipeline/commit/28358a81aa8c5b90c59143415b3fb795b73b535a),
+  [1755ca8](https://github.com/danrib27/kybr-pipeline/commit/1755ca85c13876080755128bb11426a50a44fff9))
 - A `file` key per table in `schemas` of `config.yaml`: the name of
   its CSV in the zip, as `ItemLicitação` for `<ref>_ItemLicitação.csv`.
   ([#11](https://github.com/danrib27/kybr-pipeline/issues/11),

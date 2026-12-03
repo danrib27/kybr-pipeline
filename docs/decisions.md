@@ -298,6 +298,11 @@ is kept under its `_ref`, and a query reads the latest one.
 - ⚠️ The overwrite reads the table's metadata to find the files that
   hold the reference, and rewrites those that also hold other ones; a
   cost that grows with the table, small at the volume of `docs/data/`.
+- ⚠️ Each table commits on its own: PyIceberg has no transaction
+  across tables, so a load that fails while writing the third of the
+  four `compras` tables leaves the first two with the new reference.
+  Reloading the reference repairs it, since the overwrite is
+  idempotent.
 - ⚠️ The snapshot tables grow by a full copy of the list for each day
   loaded; old days can be deleted, by `_ref`, if that grows too much.
 - ⚠️ Revisit if a table outgrows a few GB, adding a partition on
