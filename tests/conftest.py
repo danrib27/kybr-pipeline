@@ -1,5 +1,7 @@
+import io
 import logging
 import os
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -52,3 +54,42 @@ def package_logger(monkeypatch):
     level = logger.level
     yield logger
     logger.setLevel(level)
+
+
+def source_columns(table):
+    """Give the columns of a table that come from its CSV."""
+    return [
+        c for c in table["columns"] if not c["bronze_name"].startswith("_")
+    ]
+
+
+def make_csv(header, rows):
+    """Write a CSV in the portal's format: latin-1, `;`, all quoted."""
+    lines = [
+        ";".join(f'"{value}"' for value in line) for line in [header, *rows]
+    ]
+    return "\r\n".join(lines).encode("latin-1") + b"\r\n"
+
+
+@pytest.fixture
+def make_zip():
+    """Give a function that builds the zip of one reference in memory.
+
+    It takes the reference, the tables and, optionally, the rows of
+    each CSV by table name, each row with the source columns of the
+    table. A table with no rows gets a CSV with only the header.
+    """
+
+    def build(ref, tables, rows=None):
+        rows = rows or {}
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w") as archive:
+            for table in tables:
+                header = [c["name"] for c in source_columns(table)]
+                archive.writestr(
+                    f"{ref}_{table['file']}.csv",
+                    make_csv(header, rows.get(table["name"], [])),
+                )
+        return buffer.getvalue()
+
+    return build
