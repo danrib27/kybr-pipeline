@@ -1,7 +1,9 @@
+import io
 import logging
 import threading
 import time
 from collections import Counter
+from datetime import UTC, datetime
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -299,3 +301,85 @@ def test_upload_2_s3_logs_the_destination_at_debug(caplog):
     transfer.upload_2_s3(Path("/data/a.zip"), "bucket", "key.zip")
 
     assert caplog.messages == ["Uploading /data/a.zip to s3://bucket/key.zip"]
+
+
+def list_pages(boto3_client, *pages):
+    """Make the S3 listing give these pages of keys."""
+    paginator = boto3_client.return_value.get_paginator.return_value
+    paginator.paginate.return_value = [
+        {"Contents": [{"Key": key} for key in page]} if page else {}
+        for page in pages
+    ]
+    return paginator
+
+
+def test_list_keys_sorts_the_keys_of_every_page(boto3_client):
+    paginator = list_pages(
+        boto3_client, ["raw/ceis/20261120_CEIS.zip"], [], ["raw/ceis/a"]
+    )
+
+    keys = transfer.list_keys("bucket", "raw/ceis/")
+
+    assert keys == ["raw/ceis/20261120_CEIS.zip", "raw/ceis/a"]
+    boto3_client.return_value.get_paginator.assert_called_once_with(
+        "list_objects_v2"
+    )
+    paginator.paginate.assert_called_once_with(
+        Bucket="bucket", Prefix="raw/ceis/"
+    )
+
+
+def test_list_keys_wraps_credential_errors(boto3_client):
+    paginator = boto3_client.return_value.get_paginator.return_value
+    paginator.paginate.return_value.__iter__.side_effect = NoCredentialsError()
+
+    with pytest.raises(RuntimeError, match=r"list s3://bucket/raw/"):
+        transfer.list_keys("bucket", "raw/")
+
+
+def test_read_raw_file_reads_the_one_object_of_the_prefix(boto3_client):
+    key = "raw/compras/202402_Compras.zip"
+    list_pages(boto3_client, [key])
+    uploaded = datetime(2026, 11, 19, 16, 24, tzinfo=UTC)
+    s3 = boto3_client.return_value
+    s3.get_object.return_value = {
+        "Body": io.BytesIO(b"zip"),
+        "LastModified": uploaded,
+    }
+
+    raw = transfer.read_raw_file("bucket", "raw/compras/202402_")
+
+    assert raw == transfer.RawFile(key, b"zip", uploaded)
+    s3.get_object.assert_called_once_with(Bucket="bucket", Key=key)
+
+
+@pytest.mark.parametrize(
+    ("keys", "found"),
+    [
+        pytest.param([], "found none", id="none"),
+        pytest.param(["a.zip", "b.zip"], "found ['a.zip', 'b.zip']", id="two"),
+    ],
+)
+def test_read_raw_file_fails_without_exactly_one_object(
+    boto3_client, keys, found
+):
+    list_pages(boto3_client, keys)
+
+    with pytest.raises(transfer.RawFileNotFoundError) as excinfo:
+        transfer.read_raw_file("bucket", "raw/compras/202402_")
+
+    assert str(excinfo.value) == (
+        "expected one raw file at s3://bucket/raw/compras/202402_*, "
+        f"{found}; download it with `kybr-pipeline ingest`"
+    )
+    boto3_client.return_value.get_object.assert_not_called()
+
+
+def test_read_raw_file_wraps_s3_errors(boto3_client):
+    list_pages(boto3_client, ["raw/a.zip"])
+    boto3_client.return_value.get_object.side_effect = ClientError(
+        {"Error": {"Code": "AccessDenied", "Message": "denied"}}, "GetObject"
+    )
+
+    with pytest.raises(RuntimeError, match=r"read s3://bucket/raw/a\.zip"):
+        transfer.read_raw_file("bucket", "raw/")
