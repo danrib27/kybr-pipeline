@@ -21,9 +21,14 @@ class Column(TypedDict):
 
 
 class Table(TypedDict):
-    """A bronze table: one CSV file inside a data set's zip."""
+    """A bronze table: one CSV file inside a data set's zip.
+
+    The file of reference `ref` is `<ref>_<file>.csv` in the zip, as
+    `202402_ItemCompra.csv` for the `file` `ItemCompra`.
+    """
 
     name: str
+    file: str
     columns: list[Column]
 
 
@@ -44,3 +49,5 @@ COMPRAS_SCHEMAS: list[Table] = _config["schemas"]["compras"]
 LICITACOES_SCHEMAS: list[Table] = _config["schemas"]["licitacoes"]
 CEIS_SCHEMAS: list[Table] = _config["schemas"]["ceis"]
 CNEP_SCHEMAS: list[Table] = _config["schemas"]["cnep"]
+# The bronze tables of each data set, by endpoint.
+SCHEMAS: dict[str, list[Table]] = _config["schemas"]
