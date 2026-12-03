@@ -7,6 +7,25 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-03
+
+### Added
+
+- `kybr-pipeline load` compares each bronze table of the data set with
+  its schema in `config.yaml`, audit columns included, before the
+  first write, and fails when any differs, listing per table each
+  column missing on either side or of another type; the order of the
+  columns is not compared, since PyIceberg writes by name. Nothing is
+  written and the table is never changed.
+  `CONTRIBUTING.md` says what to do when the check fails.
+  `README.md` lists every check of a load, where in the flow and in
+  the code it runs, and the problem it catches, and that the bronze
+  layer keeps every column of the source, leaving the choice of
+  columns to the dbt staging models.
+  ([#25](https://github.com/danrib27/kybr-pipeline/issues/25),
+  [8c4ccb1](https://github.com/danrib27/kybr-pipeline/commit/8c4ccb1cf03765fcddcfdf28f7586564c13267cf),
+  [ffaf1d0](https://github.com/danrib27/kybr-pipeline/commit/ffaf1d0ecd0d584bcab321dfe122ce62ae0e24b1))
+
 ## [0.5.0] - 2026-12-02
 
 ### Added
