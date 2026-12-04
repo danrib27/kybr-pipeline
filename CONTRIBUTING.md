@@ -112,12 +112,12 @@ request, without AWS credentials.
 
 ### When the schema check fails
 
-Before writing, `load` compares each bronze table of the data set with
-its schema in `config.yaml`, audit columns included. If any differs,
-the load fails with nothing written, listing per table each column
-that is missing in the table, not in `config.yaml` or of another type.
-The order of the columns is not compared, since PyIceberg writes by
-name. The table is never changed: decide which side is right.
+Before reading the zip, `load` compares each bronze table of the data
+set with its schema in `config.yaml`, audit columns included. If any
+differs, the load fails with nothing written, listing per table each
+column that is missing in the table, not in `config.yaml` or of
+another type. The order of the columns is not compared, since PyIceberg
+writes by name. The table is never changed: decide which side is right.
 
 - **`config.yaml` is wrong** (a typo, an edit that was not meant to
   reach the tables): fix `config.yaml` and load again.
