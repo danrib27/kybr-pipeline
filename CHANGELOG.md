@@ -28,6 +28,15 @@ and the project uses [Semantic Versioning](https://semver.org/).
   [b6c18a1](https://github.com/danrib27/kybr-pipeline/commit/b6c18a15840b4ffd2ce7aa8b1bbe2d8d06eb0fc2),
   [7a45838](https://github.com/danrib27/kybr-pipeline/commit/7a458389c9780a5273a0b2044a7799be4ab755fa))
 
+### Fixed
+
+- The log line of a month that fails in `ingest monthly` or `load
+  monthly` shows the error as `<type>: <message>`, not its repr, so a
+  message of many lines, as the one of the schema check, keeps them
+  instead of showing `\n`.
+  ([#25](https://github.com/danrib27/kybr-pipeline/issues/25),
+  [fefa923](https://github.com/danrib27/kybr-pipeline/commit/fefa923e2886ee7f99ca37b3dfeb37f79acff0ee))
+
 ## [0.5.0] - 2026-12-02
 
 ### Added
