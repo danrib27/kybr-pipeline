@@ -94,9 +94,10 @@ def run_months(
 
         except Exception as e:
             # The error is re-raised with its traceback, so only name
-            # it here instead of logging the traceback twice.
+            # it here instead of logging the traceback twice. Its text,
+            # not its repr, so a message of many lines keeps them.
             logger.error(  # noqa: TRY400
-                "%s %s failed: %r", endpoint, ref, e
+                "%s %s failed: %s: %s", endpoint, ref, type(e).__name__, e
             )
             raise
 

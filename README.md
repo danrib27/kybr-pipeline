@@ -40,6 +40,59 @@ The tools still to come are in the [roadmap](#roadmap).
 > **Status:** 🚧 work in progress. See the [roadmap](#roadmap) for what is
 > already built.
 
+## How a load is validated
+
+`kybr-pipeline load` reads a raw zip from S3 and writes each of its
+CSVs to a bronze Iceberg table. The bronze layer keeps the source as it
+is: every column and every row of each CSV, only renamed and typed,
+plus the audit columns. Choosing the columns and rows the project uses
+is left to the silver layer, the dbt staging models
+([#13](https://github.com/danrib27/kybr-pipeline/issues/13)), so a
+column that seems useless today can be used later without reloading
+the history.
+
+So `config.yaml` describes each source in full: the columns each CSV
+must have, and the columns and types of its bronze table. The
+load checks both sides against it:
+
+```text
+CSV in the zip ──(1)── config.yaml ──(2)── bronze table in Glue
+```
+
+1. **The CSV against `config.yaml`** catches a change in the source: the
+   portal renamed, added or dropped a column, or changed a value's
+   format.
+2. **The table against `config.yaml`** catches a change in
+   `config.yaml` that the table did not follow. `setup` never changes
+   a table that already exists, so a column added to `config.yaml` must
+   also be added to the table by hand (see
+   [CONTRIBUTING.md](CONTRIBUTING.md#when-the-schema-check-fails)).
+   Without this check, a forgotten step either fails while writing,
+   after the earlier tables were already written, or passes in silence:
+   a column dropped from `config.yaml` but still in the table is just
+   written as null.
+
+The checks run in this order, all of them before the first write, so a
+failure writes nothing. The tables are checked first, since that only
+reads metadata from the catalog: a wrong `config.yaml` fails in seconds,
+without reading the zip, even in a backfill of many months.
+
+| Step | Check | Code | Error | Problem it catches |
+| --- | --- | --- | --- | --- |
+| (2) Tables exist | Each bronze table of the data set exists | `Pipeline.load` in [`__init__.py`](src/kybr_pipeline/__init__.py) | `MissingTableError` | `setup` was not run |
+| (2) Schemas | Each table has the columns and types of `config.yaml`, audit columns included, in any order, since PyIceberg writes by name | `compare_schemas` in [utils.py](src/kybr_pipeline/utils.py), called by `Pipeline.load` | `SchemaMismatchError` | `config.yaml` changed and the table did not |
+| Find the zip | Exactly one zip of the reference in `raw/` | `read_raw_file` in [transfer.py](src/kybr_pipeline/transfer.py) | `RawFileNotFoundError` | The reference was not ingested, or was ingested twice under different names |
+| Open the zip | The zip has the CSV of each table | `read_zip` in [bronze.py](src/kybr_pipeline/bronze.py) | `SourceFormatError` | The portal renamed or dropped a file |
+| (1) Header | The CSV has the columns of `config.yaml`, matched by name | `_check_header` in [bronze.py](src/kybr_pipeline/bronze.py) | `SourceFormatError` | The portal renamed, added or dropped a column |
+| (1) Decimals | Each decimal has a comma and at most the scale's places | `_check_decimals` in [bronze.py](src/kybr_pipeline/bronze.py) | `SourceFormatError` | A value Polars would round in silence, as `1,23456` in a `decimal(18,4)` |
+| (1) Types | Each value parses as its type, as a date from `dd/mm/yyyy` | `_parse`, called by `to_bronze`, in [bronze.py](src/kybr_pipeline/bronze.py) | `SourceFormatError` | The portal changed a value's format |
+
+Passing every check makes the load all or nothing up to the writes, not
+through them: the tables are written one by one, with no transaction
+across them, so a failure while writing (a network error) is repaired
+by loading the reference again
+([ADR-006](docs/decisions.md#adr-006-unpartitioned-bronze-tables-overwritten-by-_ref)).
+
 ## Roadmap
 
 ### Done

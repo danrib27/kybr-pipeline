@@ -79,7 +79,9 @@ or bring it in with an `import` block, before the first `apply`.
    day in `raw/`, or the one given with `-r YYYYMMDD`. Every CSV of the
    zip is typed before the first write, so a file that does not match
    `config.yaml` (another header, a value of another type) fails the
-   load with nothing written. A missing table fails naming `setup`.
+   load with nothing written. A missing table fails naming `setup`, and
+   a table that differs from `config.yaml` fails too (see
+   [When the schema check fails](#when-the-schema-check-fails)).
 
    That covers the validation, not the writes: the tables of a data
    set are written one by one, with no transaction across them, so a
@@ -107,6 +109,30 @@ terraform -chdir=infra destroy -var force_destroy=true
 Before a pull request, run `terraform fmt -recursive infra` and
 `terraform validate` in each stack. CI runs both on every pull
 request, without AWS credentials.
+
+### When the schema check fails
+
+Before reading the zip, `load` compares each bronze table of the data
+set with its schema in `config.yaml`, audit columns included. If any
+differs, the load fails with nothing written, listing per table each
+column that is missing in the table, not in `config.yaml` or of
+another type. The order of the columns is not compared, since PyIceberg
+writes by name. The table is never changed: decide which side is right.
+
+- **`config.yaml` is wrong** (a typo, an edit that was not meant to
+  reach the tables): fix `config.yaml` and load again.
+- **The table must change** (the source added a column, a type was
+  wrong): evolve the table on purpose, by hand, with PyIceberg's
+  `update_schema()`, in a reviewed change, then make `config.yaml`
+  match it. Record a decision in `docs/decisions.md` when it changes
+  what the bronze layer holds. A bronze table can be dropped and
+  recreated with `setup` only while its data can be loaded again from
+  the raw zips.
+
+Iceberg only widens types in place (`int` to `long`, `float` to
+`double`, a decimal to a greater precision with the same scale). Any
+other change, such as `decimal(18,2)` to `decimal(18,4)`, means a new
+column or a new table.
 
 ## Everyday commands
 

@@ -7,6 +7,7 @@ from kybr_pipeline import (
     MissingDatabaseError,
     MissingTableError,
     Pipeline,
+    SchemaMismatchError,
     cli,
 )
 from kybr_pipeline.bronze import SourceFormatError
@@ -172,8 +173,14 @@ def test_load_invalid_reference_is_a_usage_error(
         MissingTableError("no bronze.ceis table"),
         RawFileNotFoundError("no raw file"),
         SourceFormatError("bad header"),
+        SchemaMismatchError("bronze.ceis:\n  - extra: not in config.yaml"),
     ],
-    ids=["missing table", "missing raw file", "bad source file"],
+    ids=[
+        "missing table",
+        "missing raw file",
+        "bad source file",
+        "table differs",
+    ],
 )
 def test_load_errors_exit_with_their_message(
     monkeypatch, pipeline, capsys, error

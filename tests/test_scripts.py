@@ -152,7 +152,7 @@ def test_ingest_monthly_logs_the_month_that_fails(pipeline, caplog):
         scripts.ingest_monthly(monthly_args("202511", "202602"))
 
     [record] = [r for r in caplog.records if r.levelno == logging.ERROR]
-    assert record.getMessage() == f"compras 202512 failed: {error!r}"
+    assert record.getMessage() == f"compras 202512 failed: HTTPError: {error}"
     assert pipeline.calls == [("compras", "202511"), ("compras", "202512")]
 
 
@@ -215,13 +215,16 @@ def test_load_monthly_rejects_an_invalid_reference(pipeline):
 
 
 def test_load_monthly_logs_the_failed_month_and_stops(pipeline, caplog):
-    pipeline.errors["202601"] = RuntimeError("boom")
+    pipeline.errors["202601"] = RuntimeError("boom:\n  - detail")
 
     with pytest.raises(RuntimeError, match="boom"):
         scripts.load_monthly(monthly_args("202512", "202602"))
 
     assert pipeline.loads == [("compras", "202512"), ("compras", "202601")]
-    assert "compras 202601 failed: RuntimeError('boom')" in caplog.messages
+    assert (
+        "compras 202601 failed: RuntimeError: boom:\n  - detail"
+        in caplog.messages
+    )
 
 
 @pytest.fixture
