@@ -12,8 +12,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 ### Added
 
 - `kybr-pipeline load` compares each bronze table of the data set with
-  its schema in `config.yaml`, audit columns included, before the
-  first write, and fails when any differs, listing per table each
+  its schema in `config.yaml`, audit columns included, before reading
+  the zip, and fails when any differs, listing per table each
   column missing on either side or of another type; the order of the
   columns is not compared, since PyIceberg writes by name. Nothing is
   written and the table is never changed.
@@ -24,7 +24,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
   columns to the dbt staging models.
   ([#25](https://github.com/danrib27/kybr-pipeline/issues/25),
   [8c4ccb1](https://github.com/danrib27/kybr-pipeline/commit/8c4ccb1cf03765fcddcfdf28f7586564c13267cf),
-  [ffaf1d0](https://github.com/danrib27/kybr-pipeline/commit/ffaf1d0ecd0d584bcab321dfe122ce62ae0e24b1))
+  [ffaf1d0](https://github.com/danrib27/kybr-pipeline/commit/ffaf1d0ecd0d584bcab321dfe122ce62ae0e24b1),
+  [b6c18a1](https://github.com/danrib27/kybr-pipeline/commit/b6c18a15840b4ffd2ce7aa8b1bbe2d8d06eb0fc2),
+  [7a45838](https://github.com/danrib27/kybr-pipeline/commit/7a458389c9780a5273a0b2044a7799be4ab755fa))
 
 ## [0.5.0] - 2026-12-02
 
