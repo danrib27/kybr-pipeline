@@ -168,11 +168,13 @@ class Pipeline:
         rows whose `_ref` is `ref`, so a reference loaded again replaces
         the earlier load instead of adding to it.
 
-        Every file is read and typed, every table opened and compared
-        with its schema in `config.yaml`, audit columns included, before
-        the first write, so a bad file, a missing table or a table that
-        differs writes nothing. A table is never changed to match
-        `config.yaml`. That covers the validation, not the writes: the
+        Every table is opened and compared with its schema in
+        `config.yaml`, audit columns included, before the zip is read,
+        since that only reads metadata from the catalog. Every file is
+        then read and typed before the first write, so a missing table,
+        a table that differs or a bad file writes nothing. A table is
+        never changed to match `config.yaml`. That covers the
+        validation, not the writes: the
         tables are written one by one, with no transaction across them,
         so a failure while writing (a network error on the third table)
         leaves the tables before it with the new load and the others
@@ -208,26 +210,10 @@ class Pipeline:
                 column. No table is written then.
         """
         start = time.perf_counter()
-        bucket = configs.BUCKET_NAME
-        raw = read_raw_file(bucket, f"raw/{endpoint}/{ref}_")
-        audit = Audit(
-            # The upload time, right after the download. It would stop
-            # being the download time (ADR-005) if the object were
-            # copied, or restored from an older version.
-            ingested_at=raw.last_modified,
-            source_file=f"s3://{bucket}/{raw.key}",
-            batch_id=batch_id or uuid.uuid4().hex,
-            ref=ref,
-        )
         tables = configs.SCHEMAS[endpoint]
-        frames = read_zip(raw.body, ref, tables)
-        rows = {
-            table["name"]: to_arrow(
-                to_bronze(frames[table["name"]], table, audit), table
-            )
-            for table in tables
-        }
 
+        # The catalog first: it only reads metadata, so a table that is
+        # missing or differs fails before the zip is read.
         catalog = glue_catalog()
         database = configs.BRONZE_DATABASE
         targets = {}
@@ -259,6 +245,25 @@ class Pipeline:
                 f"{len(failures)} bronze table(s) don't match config.yaml; "
                 "see CONTRIBUTING.md:\n" + "\n".join(failures)
             )
+
+        bucket = configs.BUCKET_NAME
+        raw = read_raw_file(bucket, f"raw/{endpoint}/{ref}_")
+        audit = Audit(
+            # The upload time, right after the download. It would stop
+            # being the download time (ADR-005) if the object were
+            # copied, or restored from an older version.
+            ingested_at=raw.last_modified,
+            source_file=f"s3://{bucket}/{raw.key}",
+            batch_id=batch_id or uuid.uuid4().hex,
+            ref=ref,
+        )
+        frames = read_zip(raw.body, ref, tables)
+        rows = {
+            table["name"]: to_arrow(
+                to_bronze(frames[table["name"]], table, audit), table
+            )
+            for table in tables
+        }
 
         for name, arrow in rows.items():
             with warnings.catch_warnings():

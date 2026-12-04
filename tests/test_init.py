@@ -528,11 +528,8 @@ def test_load_fails_and_writes_nothing_when_a_type_changes_in_the_config(
     column["type"] = "string"
     monkeypatch.setitem(configs.SCHEMAS, "compras", compras)
     raw_zone.put("202402", {"item_compra": [item_compra_row("1")]})
-    table_type = (
-        bronze_catalog.load_table("bronze.apostilamento")
-        .schema()
-        .find_type(column["bronze_name"])
-    )
+    schema = bronze_catalog.load_table("bronze.apostilamento").schema()
+    table_type = schema.find_type(column["bronze_name"])
 
     with pytest.raises(SchemaMismatchError) as excinfo:
         Pipeline().load("compras", "202402")
@@ -542,3 +539,16 @@ def test_load_fails_and_writes_nothing_when_a_type_changes_in_the_config(
         "in the table, string in config.yaml"
     ) in str(excinfo.value)
     assert scan(bronze_catalog, "item_compra").num_rows == 0
+    assert bronze_catalog.load_table("bronze.apostilamento").schema() == schema
+
+
+def test_load_checks_the_tables_before_reading_the_zip(
+    bronze_catalog, raw_zone
+):
+    """No zip in raw/: the table that differs fails first."""
+    table = bronze_catalog.load_table("bronze.apostilamento")
+    with table.update_schema() as update:
+        update.add_column("extra", StringType())
+
+    with pytest.raises(SchemaMismatchError):
+        Pipeline().load("compras", "202402")
