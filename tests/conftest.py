@@ -19,13 +19,15 @@ class FakePipeline:
     """Stands in for `Pipeline` in `scripts`, recording its calls.
 
     An instance is also its own class: `Pipeline()` returns it, so the
-    test reads the `ingest` calls in `calls`, and the `load` calls in
-    `loads`, with the batch id of each in `batch_ids`. Both raise the
+    test reads the `ingest_portal_file` calls in `calls`, the
+    `ingest_receita_release` calls in `releases`, and the `load` calls
+    in `loads`, with the batch id of each in `batch_ids`. All raise the
     error set in `errors` for a reference.
     """
 
     def __init__(self):
         self.calls: list[tuple[str, str]] = []
+        self.releases: list[tuple[str, str]] = []
         self.loads: list[tuple[str, str]] = []
         self.batch_ids: list[str | None] = []
         self.errors: dict[str, Exception] = {}
@@ -33,8 +35,13 @@ class FakePipeline:
     def __call__(self):
         return self
 
-    def ingest(self, endpoint, ref):
+    def ingest_portal_file(self, endpoint, ref):
         self.calls.append((endpoint, ref))
+        if ref in self.errors:
+            raise self.errors[ref]
+
+    def ingest_receita_release(self, endpoint, ref):
+        self.releases.append((endpoint, ref))
         if ref in self.errors:
             raise self.errors[ref]
 

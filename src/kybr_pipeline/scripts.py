@@ -1,6 +1,7 @@
 import argparse
 import functools
 import logging
+import re
 from collections.abc import Callable
 from datetime import datetime, timedelta
 from http import HTTPStatus
@@ -8,7 +9,7 @@ from http import HTTPStatus
 import requests
 
 from kybr_pipeline import Pipeline, configs
-from kybr_pipeline.transfer import RawFileNotFoundError, list_keys
+from kybr_pipeline.transfer import RawFileNotFoundError, list_folder, list_keys
 from kybr_pipeline.utils import TIMEZONE, calculate_refs
 
 logger = logging.getLogger(__name__)
@@ -19,6 +20,10 @@ MISSING_FILE_STATUS = {HTTPStatus.FORBIDDEN, HTTPStatus.NOT_FOUND}
 
 class InvalidReferenceError(ValueError):
     """A reference that is not a real YYYYMM month or YYYYMMDD day."""
+
+
+class ReleaseNotFoundError(LookupError):
+    """The Receita's share has no release of a data set."""
 
 
 def validate_ref(ref: str, fmt: str = "%Y%m") -> None:
@@ -83,8 +88,8 @@ def run_months(
     A failed month is logged before its error stops the run.
 
     Args:
-        step: The step, as `Pipeline().ingest`, called with the endpoint
-            and each month.
+        step: The step, as `Pipeline().ingest_portal_file`, called with
+            the endpoint and each month.
         endpoint: The data set.
         refs: The months, as 'YYYYMM'.
     """
@@ -125,7 +130,7 @@ def ingest_monthly(args: argparse.Namespace) -> None:
         references[0],
         references[-1],
     )
-    run_months(Pipeline().ingest, args.endpoint, references)
+    run_months(Pipeline().ingest_portal_file, args.endpoint, references)
 
 
 def ingest_snapshot(args: argparse.Namespace) -> None:
@@ -142,7 +147,7 @@ def ingest_snapshot(args: argparse.Namespace) -> None:
     pipeline = Pipeline()
 
     try:
-        pipeline.ingest(args.endpoint, today.strftime("%Y%m%d"))
+        pipeline.ingest_portal_file(args.endpoint, today.strftime("%Y%m%d"))
 
     except requests.HTTPError as e:
         response = e.response
@@ -157,7 +162,53 @@ def ingest_snapshot(args: argparse.Namespace) -> None:
             response.status_code,
             yesterday.strftime("%Y%m%d"),
         )
-        pipeline.ingest(args.endpoint, yesterday.strftime("%Y%m%d"))
+        pipeline.ingest_portal_file(
+            args.endpoint, yesterday.strftime("%Y%m%d")
+        )
+
+
+def latest_release(endpoint: str) -> str:
+    """Find the latest release of a data set in the Receita's share.
+
+    Args:
+        endpoint: The data set, one of `configs.RELEASE_ENDPOINTS`.
+
+    Returns:
+        The month of the latest release folder, as 'YYYYMM'.
+
+    Raises:
+        ReleaseNotFoundError: If the share has no release folder.
+    """
+    folder = f"{configs.RECEITA_URL}/{endpoint.upper()}"
+    releases = [
+        name
+        for name in list_folder(folder)
+        if re.fullmatch(r"\d{4}-\d{2}/", name)
+    ]
+    if not releases:
+        raise ReleaseNotFoundError(
+            f"no release folder, as 2026-11/, in {folder}"
+        )
+
+    return max(releases).replace("-", "").removesuffix("/")
+
+
+def ingest_release(args: argparse.Namespace) -> None:
+    """Run `ingest release`: download one release of the Receita.
+
+    Without `--ref`, it downloads the latest release in the share.
+
+    Args:
+        args: The parsed command line, with `endpoint` and `ref`.
+
+    Raises:
+        InvalidReferenceError: If the reference is not a real month.
+        ReleaseNotFoundError: If `--ref` is not given and the share has
+            no release.
+    """
+    ref = args.ref or latest_release(args.endpoint)
+    validate_ref(ref)
+    Pipeline().ingest_receita_release(args.endpoint, ref)
 
 
 def setup(args: argparse.Namespace) -> None:

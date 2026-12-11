@@ -9,6 +9,7 @@ from kybr_pipeline import (
     Pipeline,
     SchemaMismatchError,
     cli,
+    scripts,
 )
 from kybr_pipeline.bronze import SourceFormatError
 from kybr_pipeline.transfer import RawFileNotFoundError
@@ -164,6 +165,29 @@ def test_load_invalid_reference_is_a_usage_error(
     assert excinfo.value.code == 2
     assert "invalid reference '202611': use YYYYMMDD" in (
         capsys.readouterr().err
+    )
+
+
+def test_ingest_release_runs(monkeypatch, pipeline):
+    run(monkeypatch, "ingest", "release", "-l", "cnpj", "-r", "202404")
+
+    assert pipeline.releases == [("cnpj", "202404")]
+
+
+def test_ingest_release_without_a_release_exits_with_its_message(
+    monkeypatch, capsys
+):
+    def latest_release(endpoint):
+        raise scripts.ReleaseNotFoundError("no release folder")
+
+    monkeypatch.setattr(scripts, "latest_release", latest_release)
+
+    with pytest.raises(SystemExit) as excinfo:
+        run(monkeypatch, "ingest", "release", "-l", "cnpj")
+
+    assert excinfo.value.code == 1
+    assert capsys.readouterr().err == (
+        "kybr-pipeline: error: no release folder\n"
     )
 
 

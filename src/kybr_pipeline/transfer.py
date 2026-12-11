@@ -1,8 +1,9 @@
 import logging
+import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import unquote, urlparse
 
 import boto3
 import requests
@@ -14,6 +15,10 @@ logger = logging.getLogger(__name__)
 
 # Status of transient portal errors, worth another try.
 RETRY_STATUS = frozenset({429, 500, 502, 503, 504})
+# Requests that only read, so safe to send again.
+RETRY_METHODS = frozenset({"GET", "PROPFIND"})
+# The WebDAV namespace of the elements of a PROPFIND answer.
+DAV = "{DAV:}"
 
 
 class RawFileNotFoundError(FileNotFoundError):
@@ -54,7 +59,7 @@ def retry_session(retries: int, backoff_factor: float) -> requests.Session:
         total=retries,
         backoff_factor=backoff_factor,
         status_forcelist=RETRY_STATUS,
-        allowed_methods=frozenset({"GET"}),
+        allowed_methods=RETRY_METHODS,
         # Give back the last response, so the caller gets an HTTPError.
         raise_on_status=False,
     )
@@ -117,6 +122,77 @@ def download_file(
                 f.write(chunk)
 
     return output_path
+
+
+def list_folder(
+    url: str,
+    timeout: float = 30,
+    retries: int = 5,
+    backoff_factor: float = 1,
+) -> list[str]:
+    """List a folder of a WebDAV server, as the Receita's public share.
+
+    Unlike the portal, whose URLs name each file, the Receita publishes
+    a release as a folder of a Nextcloud share, with files that can
+    change from one release to the next, so the folder is listed before
+    anything is downloaded.
+
+    Nextcloud serves its folders over WebDAV, where listing a folder is
+    an HTTP request of method `PROPFIND`. The header `Depth: 1` asks
+    for the folder's direct children only (`0` would give the folder
+    alone, `infinity` every descendant). The server answers
+    `207 Multi-Status`, an XML with one `<d:response>` per item, the
+    folder itself included, each with its path, quoted, in `<d:href>`:
+
+        <d:multistatus xmlns:d="DAV:">
+          <d:response><d:href>/dav/CNPJ/2026-11/</d:href>...
+          <d:response><d:href>/dav/CNPJ/2026-11/Cnaes.zip</d:href>...
+          <d:response><d:href>/dav/CNPJ/2026-11/Leia%20me.txt</d:href>...
+        </d:multistatus>
+
+    Only the paths are read: the folder's own is dropped, and each
+    other one gives the name after the folder's path, unquoted. Other
+    properties of the answer, as sizes and dates, are left out.
+
+    Transient errors are retried as in `download_file`, since
+    `PROPFIND` only reads (see `RETRY_METHODS`).
+
+    Args:
+        url: The URL of the folder, with or without a trailing `/`.
+        timeout: Seconds to wait for the server before giving up.
+        retries: The number of retries after the first try.
+        backoff_factor: The base, in seconds, of the wait between
+            retries.
+
+    Returns:
+        The names of the children, sorted, a folder ending in `/`, as
+        `['2026-10/', '2026-11/', 'LICENCA.txt']`.
+
+    Raises:
+        requests.HTTPError: If the server answers with an error status,
+            as 404 for a folder that does not exist.
+        requests.ConnectionError: If the server can't be reached or
+            keeps timing out after the last retry.
+    """
+    # WebDAV tells a folder by its trailing `/`.
+    folder = url.rstrip("/") + "/"
+    logger.debug("Listing %s", folder)
+    with (
+        retry_session(retries, backoff_factor) as session,
+        session.request(
+            "PROPFIND", folder, headers={"Depth": "1"}, timeout=timeout
+        ) as response,
+    ):
+        response.raise_for_status()
+        # The answer comes from the server the config names, and
+        # ElementTree resolves no external entity.
+        root = ET.fromstring(response.content)  # noqa: S314
+
+    base = unquote(urlparse(folder).path)
+    # ElementTree writes `d:href` as `{DAV:}href`, with its namespace.
+    # Each href is a path, quoted; one is the folder itself.
+    paths = (unquote(href.text or "") for href in root.iter(f"{DAV}href"))
+    return sorted(path.removeprefix(base) for path in paths if path != base)
 
 
 def upload_2_s3(file_path: Path, bucket_name: str, object_name: str) -> None:

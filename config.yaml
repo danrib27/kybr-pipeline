@@ -1,8 +1,17 @@
+sources:
+  portal:  # Portal da Transparência
+    base_url: https://portaldatransparencia.gov.br/download-de-dados
+    endpoints:
+      monthly: [compras, licitacoes]  # one file per month, history kept
+      snapshot: [ceis, cnep]  # only the latest day's file is kept
+  receita:  # Receita Federal's public share, read over WebDAV
+    base_url: https://arquivos.receitafederal.gov.br/public.php/dav/files/gn672Ad4CF8N6TK/Dados/Cadastros
+    endpoints:
+      # A folder <ENDPOINT>/<YYYY-MM>/ per month, each the whole
+      # registry, as CNPJ/2026-11/.
+      release: [cnpj]
+
 requests:
-  base_url: https://portaldatransparencia.gov.br/download-de-dados
-  endpoints:
-    monthly: [compras, licitacoes]  # one file per month, history kept
-    snapshot: [ceis, cnep]  # only the latest day's file is kept
   chunk_size: 1MiB  # 1MiB = 1024 * 1024 bytes; 1MB = 1000 * 1000 bytes.
   tmp_dir: /tmp/kybr_pipeline
 

@@ -75,6 +75,25 @@ snapshot.add_argument(
 )
 snapshot.set_defaults(func=scripts.ingest_snapshot)
 
+release = ingest_subparsers.add_parser(
+    "release",
+    help="data sets of the Receita, a whole release per month, such as cnpj",
+)
+release.add_argument(
+    "-l",
+    "--label",
+    dest="endpoint",
+    required=True,
+    choices=configs.RELEASE_ENDPOINTS,
+    help="the data set to download",
+)
+release.add_argument(
+    "-r",
+    "--ref",
+    help="the month of the release, as YYYYMM; defaults to the latest one",
+)
+release.set_defaults(func=scripts.ingest_release)
+
 load = subparsers.add_parser(
     "load",
     help="load a raw zip from S3 into the bronze tables of its data set",
@@ -166,6 +185,7 @@ def main() -> None:
         MissingTableError,
         RawFileNotFoundError,
         SchemaMismatchError,
+        scripts.ReleaseNotFoundError,
         SourceFormatError,
     ) as e:
         parser.exit(1, f"{parser.prog}: error: {e}\n")
