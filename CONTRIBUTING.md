@@ -204,6 +204,14 @@ Tests and local runs ingest a small sample, never the whole history:
   ```
 
 - **Daily data sets** (`ceis`, `cnep`): only one snapshot.
+- **The CNPJ registry** (`cnpj`): only the release of 2024-04, the
+  last month of the monthly sample, so they can be joined. Each release
+  is the whole registry, so one is enough. It is about 6 GB to
+  download and upload, and `TMP_DIR` needs 2.5 GB free:
+
+  ```sh
+  make run ARGS="ingest release -l cnpj -r 202404"
+  ```
 - Ingest one endpoint at a time. The Portal da Transparência sits
   behind a firewall that answers many requests in a row with a CAPTCHA
   (HTTP 405) for some minutes.
