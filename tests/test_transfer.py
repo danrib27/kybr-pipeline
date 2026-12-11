@@ -9,6 +9,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import ClassVar
 from unittest.mock import MagicMock
+from urllib.parse import quote
 
 import pytest
 import requests
@@ -21,6 +22,23 @@ CONTENT = bytes(range(256)) * 40
 SLOW_SECONDS = 0.5
 # Failures of a `/flaky/<status>` route before it answers.
 FLAKY_FAILURES = 2
+# The children of a folder in the fake WebDAV share, as their names.
+LISTING = ["Empresas0.zip", "Leia me.txt", "sub/"]
+
+
+def multistatus(folder, names):
+    """Write the answer of a WebDAV share to a `PROPFIND` of depth 1.
+
+    The folder comes first, then each child, with its path quoted.
+    """
+    hrefs = [folder] + [folder + quote(name) for name in names]
+    responses = "".join(
+        f"<d:response><d:href>{href}</d:href></d:response>" for href in hrefs
+    )
+    return (
+        '<?xml version="1.0"?>'
+        f'<d:multistatus xmlns:d="DAV:">{responses}</d:multistatus>'
+    ).encode()
 
 
 class PortalHandler(BaseHTTPRequestHandler):
@@ -34,10 +52,20 @@ class PortalHandler(BaseHTTPRequestHandler):
     - `/down/<status>` always answers `<status>`.
     - any other path answers 404.
 
+    To `PROPFIND`, it answers as a WebDAV share:
+
+    - `/dav/CNPJ/2026-11/` lists `LISTING`, files and a folder.
+    - `/dav/flaky/` answers 503 `FLAKY_FAILURES` times, then lists it.
+    - `/dav/elsewhere/` lists it too, but one child by an absolute URL.
+    - any other path answers 404.
+
+    `depths` keeps the `Depth` header of each `PROPFIND`.
+
     `hits` counts the requests to each path, across the whole module.
     """
 
     hits: ClassVar[Counter[str]] = Counter()
+    depths: ClassVar[list[str | None]] = []
 
     def do_GET(self):
         self.hits[self.path] += 1
@@ -75,6 +103,34 @@ class PortalHandler(BaseHTTPRequestHandler):
 
         elif route == "down":
             self.send_error(int(status))
+
+        else:
+            self.send_error(HTTPStatus.NOT_FOUND)
+
+    def do_PROPFIND(self):
+        self.hits[self.path] += 1
+        self.depths.append(self.headers["Depth"])
+        flaky = self.path == "/dav/flaky/"
+
+        if flaky and self.hits[self.path] <= FLAKY_FAILURES:
+            self.send_error(HTTPStatus.SERVICE_UNAVAILABLE)
+
+        elif flaky or self.path == "/dav/CNPJ/2026-11/":
+            body = multistatus(self.path, LISTING)
+            self.send_response(HTTPStatus.MULTI_STATUS)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        elif self.path == "/dav/elsewhere/":
+            body = multistatus(self.path, LISTING).replace(
+                b"<d:href>/dav/elsewhere/Empresas0.zip",
+                b"<d:href>http://other/dav/elsewhere/Empresas0.zip",
+            )
+            self.send_response(HTTPStatus.MULTI_STATUS)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
 
         else:
             self.send_error(HTTPStatus.NOT_FOUND)
@@ -383,3 +439,39 @@ def test_read_raw_file_wraps_s3_errors(boto3_client):
 
     with pytest.raises(RuntimeError, match=r"read s3://bucket/raw/a\.zip"):
         transfer.read_raw_file("bucket", "raw/")
+
+
+def test_list_folder_gives_the_children_of_the_folder(portal_url):
+    """The folder itself is left out, and each name is unquoted.
+
+    Checks that one `PROPFIND` of depth 1 is sent, and that the URL
+    may come without its trailing `/`.
+    """
+    PortalHandler.depths.clear()
+
+    names = transfer.list_folder(f"{portal_url}/dav/CNPJ/2026-11")
+
+    assert names == sorted(LISTING)
+    assert PortalHandler.depths == ["1"]
+
+
+def test_list_folder_retries_a_transient_error(portal_url):
+    names = transfer.list_folder(f"{portal_url}/dav/flaky/", backoff_factor=0)
+
+    assert names == sorted(LISTING)
+    assert PortalHandler.hits["/dav/flaky/"] == FLAKY_FAILURES + 1
+
+
+def test_list_folder_fails_on_a_missing_folder(portal_url):
+    """A release not published yet is a 404, at once."""
+    with pytest.raises(requests.HTTPError) as excinfo:
+        transfer.list_folder(f"{portal_url}/dav/CNPJ/2026-12/")
+
+    assert excinfo.value.response.status_code == HTTPStatus.NOT_FOUND
+    assert PortalHandler.hits["/dav/CNPJ/2026-12/"] == 1
+
+
+def test_list_folder_fails_on_a_path_outside_the_folder(portal_url):
+    """Rather than give a whole URL as a name, and so a wrong S3 key."""
+    with pytest.raises(ValueError, match=r"other/dav/\w+/Empresas0\.zip"):
+        transfer.list_folder(f"{portal_url}/dav/elsewhere/")

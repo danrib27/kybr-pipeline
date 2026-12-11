@@ -7,6 +7,38 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-10
+
+### Added
+
+- `kybr-pipeline ingest release -l cnpj [-r YYYYMM]` downloads a
+  monthly release of the CNPJ registry from the Receita Federal's
+  public share, the latest one by default, and uploads every file of
+  it to `raw/cnpj/<YYYYMM>_<file>`, one at a time, each removed before
+  the next. A release not published yet fails with a message and exit
+  status 1, and a listing with a path outside the release's folder
+  fails rather than upload a file under a wrong key. `README.md`
+  records where the release is published, when,
+  its size and how long it takes to ingest, and `CONTRIBUTING.md` the
+  release of the test sample, 2024-04.
+  ([#12](https://github.com/danrib27/kybr-pipeline/issues/12),
+  [a86793a](https://github.com/danrib27/kybr-pipeline/commit/a86793a9ee3ee6e2e3d4337e2e9f7ba329e45f61),
+  [3b240d5](https://github.com/danrib27/kybr-pipeline/commit/3b240d5ae45c3f2c0b9e840b12c3d1be717c978f))
+
+### Changed
+
+- `config.yaml` lists the endpoints under `sources`, one per
+  publisher, each with its `base_url`: `portal` (the Portal da
+  Transparência) and `receita` (the Receita Federal), instead of the
+  single `requests.base_url`.
+  ([#12](https://github.com/danrib27/kybr-pipeline/issues/12),
+  [a86793a](https://github.com/danrib27/kybr-pipeline/commit/a86793a9ee3ee6e2e3d4337e2e9f7ba329e45f61))
+- `Pipeline.ingest` is now `Pipeline.ingest_portal_file`, named by what
+  it downloads, beside the new `Pipeline.ingest_receita_release`. The
+  commands of the CLI keep their names.
+  ([#12](https://github.com/danrib27/kybr-pipeline/issues/12),
+  [a86793a](https://github.com/danrib27/kybr-pipeline/commit/a86793a9ee3ee6e2e3d4337e2e9f7ba329e45f61))
+
 ## [0.6.0] - 2026-12-03
 
 ### Added

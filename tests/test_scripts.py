@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import pytest
 import requests
 
-from kybr_pipeline import configs, scripts
+from kybr_pipeline import ReleaseNotFoundError, configs, scripts
 from kybr_pipeline.transfer import RawFileNotFoundError
 
 # 2026-11-05 01:00 UTC is still 2026-11-04 in Belém (UTC-3).
@@ -287,3 +287,51 @@ def test_load_snapshot_passes_the_batch_id(pipeline, raw_keys):
     scripts.load_snapshot(load_snapshot_args("20261118", batch_id="run-1"))
 
     assert pipeline.batch_ids == ["run-1"]
+
+
+@pytest.fixture
+def share(monkeypatch):
+    """Give the Receita's share these folders in `CNPJ/`."""
+    listing = ["2026-09/", "2026-11/", "2026-10/", "LEIA-ME.txt", "temp/"]
+    listed = []
+
+    def list_folder(url):
+        listed.append(url)
+        return listing
+
+    monkeypatch.setattr(scripts, "list_folder", list_folder)
+    return SimpleNamespace(listing=listing, listed=listed)
+
+
+def release_args(ref=None):
+    return argparse.Namespace(endpoint="cnpj", ref=ref)
+
+
+def test_ingest_release_defaults_to_the_latest_release(pipeline, share):
+    scripts.ingest_release(release_args())
+
+    assert share.listed == [f"{configs.RECEITA_URL}/CNPJ"]
+    assert pipeline.releases == [("cnpj", "202611")]
+
+
+def test_ingest_release_ingests_the_given_release(pipeline, share):
+    scripts.ingest_release(release_args("202404"))
+
+    assert share.listed == []
+    assert pipeline.releases == [("cnpj", "202404")]
+
+
+def test_ingest_release_rejects_an_invalid_reference(pipeline, share):
+    with pytest.raises(scripts.InvalidReferenceError):
+        scripts.ingest_release(release_args("2026-11"))
+
+    assert pipeline.releases == []
+
+
+def test_ingest_release_fails_without_a_release_folder(pipeline, share):
+    share.listing[:] = ["LEIA-ME.txt", "temp/"]
+
+    with pytest.raises(ReleaseNotFoundError, match="2026-11/"):
+        scripts.ingest_release(release_args())
+
+    assert pipeline.releases == []

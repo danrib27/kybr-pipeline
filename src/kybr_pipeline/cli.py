@@ -4,6 +4,7 @@ from importlib.metadata import version
 from kybr_pipeline import (
     MissingDatabaseError,
     MissingTableError,
+    ReleaseNotFoundError,
     SchemaMismatchError,
     configs,
     scripts,
@@ -74,6 +75,25 @@ snapshot.add_argument(
     help="the open data set to download",
 )
 snapshot.set_defaults(func=scripts.ingest_snapshot)
+
+release = ingest_subparsers.add_parser(
+    "release",
+    help="data sets of the Receita, a whole release per month, such as cnpj",
+)
+release.add_argument(
+    "-l",
+    "--label",
+    dest="endpoint",
+    required=True,
+    choices=configs.RELEASE_ENDPOINTS,
+    help="the data set to download",
+)
+release.add_argument(
+    "-r",
+    "--ref",
+    help="the month of the release, as YYYYMM; defaults to the latest one",
+)
+release.set_defaults(func=scripts.ingest_release)
 
 load = subparsers.add_parser(
     "load",
@@ -165,6 +185,7 @@ def main() -> None:
         MissingDatabaseError,
         MissingTableError,
         RawFileNotFoundError,
+        ReleaseNotFoundError,
         SchemaMismatchError,
         SourceFormatError,
     ) as e:

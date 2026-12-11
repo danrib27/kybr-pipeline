@@ -93,6 +93,52 @@ across them, so a failure while writing (a network error) is repaired
 by loading the reference again
 ([ADR-006](docs/decisions.md#adr-006-unpartitioned-bronze-tables-overwritten-by-_ref)).
 
+## The CNPJ registry
+
+The Receita Federal publishes the registry in a public share,
+<https://arquivos.receitafederal.gov.br/index.php/s/gn672Ad4CF8N6TK>,
+folder `Dados/Cadastros/CNPJ/`, with one folder per month, as
+`2026-11/`. Each release is the **whole registry**, not the changes of
+its month. The releases of 2026-08 to 2026-11 came out between the 9th
+and the 16th of their month; older ones stay in the share, back to
+2023-05. Layout of the files:
+<https://www.gov.br/receitafederal/dados/cnpj-metadados.pdf>.
+
+```sh
+make run ARGS="ingest release -l cnpj"            # the latest release
+make run ARGS="ingest release -l cnpj -r 202404"  # a given one
+```
+
+Every file of the release goes to `raw/cnpj/<YYYYMM>_<file>`, as
+`raw/cnpj/202611_Empresas0.zip`. The release of 2026-11, as measured
+on 2026-12-05 (the sizes unzipped come from the central directory of
+each zip):
+
+| Files | Zips | Zipped | Unzipped |
+| --- | --- | --- | --- |
+| `Empresas0` to `9` (companies) | 10 | 1.40 GB | 5.55 GB |
+| `Estabelecimentos0` to `9` (establishments) | 10 | 5.46 GB | 17.37 GB |
+| `Socios0` to `9` (partners) | 10 | 0.70 GB | 2.93 GB |
+| `Simples` (simplified tax regime) | 1 | 0.31 GB | 3.23 GB |
+| `Cnaes`, `Motivos`, `Municipios`, `Naturezas`, `Paises`, `Qualificacoes` (code lookups) | 6 | < 1 MB | < 1 MB |
+| **Release** | **37** | **7.87 GB** | **29.09 GB** |
+
+A release is far larger than the portal files that
+[ADR-004](docs/decisions.md#adr-004-one-processing-flow-on-aws-polars-for-bronze-athena-for-dbt)
+sized the pipeline for, but the ingest holds no more than one zip:
+
+- **Disk:** the files are downloaded and uploaded one at a time, each
+  removed before the next, so `TMP_DIR` needs room for the largest,
+  `Estabelecimentos0.zip`, 2.32 GB.
+- **Uploads:** boto3's `upload_file` sends a file over 8 MB as a
+  multipart upload, in parallel parts, and aborts the parts of an
+  upload that fails. Those of one stopped by a crash are aborted by the
+  bucket's lifecycle rule after 7 days (`infra/s3.tf`).
+- **Time:** bound by the Receita's server, about 1.5 MB/s. On
+  2026-12-05 the 30 zips of `Empresas`, `Estabelecimentos` and
+  `Socios` took 70 minutes for 2024-04 (6.09 GB) and 86 minutes for
+  2026-11 (7.56 GB); the other 7 files add about 0.3 GB.
+
 ## Roadmap
 
 ### Done
@@ -118,11 +164,14 @@ by loading the reference again
   tables, cataloged in **AWS Glue**, reloading a reference without
   duplicating its rows
   ([#11](https://github.com/danrib27/kybr-pipeline/issues/11))
+- [x] Ingestion of the monthly release of the CNPJ registry from
+  Receita Federal into the `raw/` zone
+  ([#12](https://github.com/danrib27/kybr-pipeline/issues/12))
 
 ### Next
 
-- [ ] Ingest the CNPJ registry from Receita Federal
-  ([#12](https://github.com/danrib27/kybr-pipeline/issues/12))
+- [ ] Load the CNPJ registry into bronze by streaming
+  ([#39](https://github.com/danrib27/kybr-pipeline/issues/39))
 - [ ] Build the staging, intermediate and supplier risk mart with
   **dbt** on Athena
   ([#13](https://github.com/danrib27/kybr-pipeline/issues/13))

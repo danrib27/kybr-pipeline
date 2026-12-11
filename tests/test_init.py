@@ -3,6 +3,7 @@ import logging
 import re
 from datetime import UTC, datetime
 from decimal import Decimal
+from http import HTTPStatus
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -18,6 +19,7 @@ from kybr_pipeline import (
     MissingDatabaseError,
     MissingTableError,
     Pipeline,
+    ReleaseNotFoundError,
     SchemaMismatchError,
     configs,
 )
@@ -29,23 +31,30 @@ from kybr_pipeline.utils import to_iceberg_schema
 class FakeTransfer:
     """Stands in for `download_file` and `upload_2_s3`.
 
-    `download_file` writes a file named like the portal's zip into the
-    directory it gets, so the test can check where it went and that it
-    is gone at the end.
+    `download_file` writes a file into the directory it gets, so the
+    test can check where it went and that it is gone at the end. It is
+    named like the portal's zip, which a redirect names, or, for a URL
+    that ends in a file name, as the Receita's, like that file. Before
+    each download, `present` records the files already in the directory.
     """
 
     def __init__(self):
         self.downloads: list[tuple[str, Path, int]] = []
+        self.present: list[list[str]] = []
         self.uploads: list[tuple[Path, str, str, bool]] = []
         self.download_error: Exception | None = None
         self.upload_error: Exception | None = None
 
     def download_file(self, url, output_dir, chunk_size):
         self.downloads.append((url, output_dir, chunk_size))
+        self.present.append(sorted(p.name for p in output_dir.iterdir()))
         if self.download_error is not None:
             raise self.download_error
 
-        output_path = output_dir / "202508_Compras.zip"
+        name = Path(url).name
+        output_path = output_dir / (
+            name if "." in name else "202508_Compras.zip"
+        )
         output_path.write_bytes(b"zip")
         return output_path
 
@@ -72,12 +81,14 @@ def transfer(monkeypatch):
     return fake
 
 
-def test_ingest_downloads_the_file_and_uploads_it_to_s3(tmp_dir, transfer):
+def test_ingest_portal_file_downloads_the_file_and_uploads_it_to_s3(
+    tmp_dir, transfer
+):
     """Default behavior: download into a run directory, upload, clean up."""
-    Pipeline().ingest("compras", "202508")
+    Pipeline().ingest_portal_file("compras", "202508")
 
     [(url, run_dir, chunk_size)] = transfer.downloads
-    assert url == f"{configs.BASE_URL}/compras/202508"
+    assert url == f"{configs.PORTAL_URL}/compras/202508"
     assert run_dir.parent == tmp_dir
     assert chunk_size == configs.CHUNK_SIZE
 
@@ -93,43 +104,47 @@ def test_ingest_downloads_the_file_and_uploads_it_to_s3(tmp_dir, transfer):
 
 
 @pytest.mark.usefixtures("tmp_dir")
-def test_ingest_uses_a_new_run_directory_each_time(transfer):
-    Pipeline().ingest("compras", "202508")
-    Pipeline().ingest("compras", "202508")
+def test_ingest_portal_file_uses_a_new_run_directory_each_time(transfer):
+    Pipeline().ingest_portal_file("compras", "202508")
+    Pipeline().ingest_portal_file("compras", "202508")
 
     first, second = (run_dir for _, run_dir, _ in transfer.downloads)
     assert first != second
 
 
-def test_ingest_does_not_upload_when_the_download_fails(tmp_dir, transfer):
+def test_ingest_portal_file_does_not_upload_when_the_download_fails(
+    tmp_dir, transfer
+):
     transfer.download_error = requests.HTTPError("404 Not Found")
 
     with pytest.raises(requests.HTTPError):
-        Pipeline().ingest("compras", "202508")
+        Pipeline().ingest_portal_file("compras", "202508")
 
     assert transfer.uploads == []
     assert list(tmp_dir.iterdir()) == []
 
 
-def test_ingest_cleans_up_when_the_upload_fails(tmp_dir, transfer):
+def test_ingest_portal_file_cleans_up_when_the_upload_fails(tmp_dir, transfer):
     transfer.upload_error = RuntimeError("upload failed")
 
     with pytest.raises(RuntimeError, match="upload failed"):
-        Pipeline().ingest("compras", "202508")
+        Pipeline().ingest_portal_file("compras", "202508")
 
     assert list(tmp_dir.iterdir()) == []
 
 
-def test_ingest_logs_one_line_with_the_result(tmp_dir, transfer, caplog):
+def test_ingest_portal_file_logs_one_line_with_the_result(
+    tmp_dir, transfer, caplog
+):
     """One INFO line has the URL, file, size, S3 object and elapsed time."""
     caplog.set_level(logging.INFO, logger="kybr_pipeline")
 
-    Pipeline().ingest("compras", "202508")
+    Pipeline().ingest_portal_file("compras", "202508")
 
     [record] = caplog.records
     assert record.levelno == logging.INFO
     assert re.fullmatch(
-        rf"compras 202508: {configs.BASE_URL}/compras/202508"
+        rf"compras 202508: {configs.PORTAL_URL}/compras/202508"
         rf" -> 202508_Compras\.zip \(3 bytes\)"
         rf" -> s3://{configs.BUCKET_NAME}/raw/compras/202508_Compras\.zip"
         r" in \d+\.\ds",
@@ -138,10 +153,10 @@ def test_ingest_logs_one_line_with_the_result(tmp_dir, transfer, caplog):
 
 
 @pytest.mark.usefixtures("tmp_dir")
-def test_ingest_logs_the_download_at_debug(transfer, caplog):
+def test_ingest_portal_file_logs_the_download_at_debug(transfer, caplog):
     caplog.set_level(logging.DEBUG, logger="kybr_pipeline")
 
-    Pipeline().ingest("compras", "202508")
+    Pipeline().ingest_portal_file("compras", "202508")
 
     assert re.fullmatch(
         r"Downloaded 202508_Compras\.zip \(3 bytes\) in \d+\.\ds",
@@ -150,14 +165,128 @@ def test_ingest_logs_the_download_at_debug(transfer, caplog):
 
 
 @pytest.mark.usefixtures("tmp_dir")
-def test_ingest_logs_nothing_when_it_fails(transfer, caplog):
+def test_ingest_portal_file_logs_nothing_when_it_fails(transfer, caplog):
     caplog.set_level(logging.DEBUG, logger="kybr_pipeline")
     transfer.upload_error = RuntimeError("upload failed")
 
     with pytest.raises(RuntimeError):
-        Pipeline().ingest("compras", "202508")
+        Pipeline().ingest_portal_file("compras", "202508")
 
     assert [r.levelno for r in caplog.records] == [logging.DEBUG]
+
+
+# The files of a release in the fake share, and a subfolder.
+RELEASE = ["Cnaes.zip", "Empresas0.zip", "Empresas1.zip", "sub/"]
+RELEASE_FOLDER = f"{configs.RECEITA_URL}/CNPJ/2026-11"
+
+
+@pytest.fixture
+def share(monkeypatch):
+    """Give the Receita's share the folder of the release 2026-11.
+
+    Records the URLs listed in `listed`.
+    """
+    listed = []
+
+    def list_folder(url):
+        listed.append(url)
+        return RELEASE
+
+    monkeypatch.setattr(kybr_pipeline, "list_folder", list_folder)
+    return listed
+
+
+def test_ingest_receita_release_uploads_every_file_of_the_release(
+    tmp_dir, transfer, share
+):
+    """Each file keeps the release in its key; a subfolder is skipped."""
+    Pipeline().ingest_receita_release("cnpj", "202611")
+
+    assert share == [RELEASE_FOLDER]
+    assert [url for url, _, _ in transfer.downloads] == [
+        f"{RELEASE_FOLDER}/{name}" for name in RELEASE[:-1]
+    ]
+    assert [(bucket, key) for _, bucket, key, _ in transfer.uploads] == [
+        (configs.BUCKET_NAME, f"raw/cnpj/202611_{name}")
+        for name in RELEASE[:-1]
+    ]
+    assert list(tmp_dir.iterdir()) == []
+
+
+def unlisted(monkeypatch, status):
+    """Make the share answer `status` to the listing of any folder."""
+    response = requests.Response()
+    response.status_code = status
+
+    def list_folder(url):
+        raise requests.HTTPError(f"{status}", response=response)
+
+    monkeypatch.setattr(kybr_pipeline, "list_folder", list_folder)
+
+
+@pytest.mark.usefixtures("tmp_dir")
+def test_ingest_receita_release_fails_on_a_release_not_published(
+    monkeypatch, transfer
+):
+    """The share answers 404 to a folder it doesn't have yet."""
+    unlisted(monkeypatch, HTTPStatus.NOT_FOUND)
+
+    with pytest.raises(ReleaseNotFoundError, match="cnpj 202612 is not"):
+        Pipeline().ingest_receita_release("cnpj", "202612")
+
+    assert transfer.downloads == []
+
+
+@pytest.mark.usefixtures("tmp_dir")
+def test_ingest_receita_release_lets_other_http_errors_through(
+    monkeypatch, transfer
+):
+    unlisted(monkeypatch, HTTPStatus.SERVICE_UNAVAILABLE)
+
+    with pytest.raises(requests.HTTPError):
+        Pipeline().ingest_receita_release("cnpj", "202611")
+
+    assert transfer.downloads == []
+
+
+@pytest.mark.usefixtures("tmp_dir", "share")
+def test_ingest_receita_release_removes_each_file_before_the_next(transfer):
+    Pipeline().ingest_receita_release("cnpj", "202611")
+
+    assert transfer.present == [[], [], []]
+
+
+@pytest.mark.usefixtures("share")
+def test_ingest_receita_release_stops_at_a_failed_upload(tmp_dir, transfer):
+    transfer.upload_error = RuntimeError("upload failed")
+
+    with pytest.raises(RuntimeError, match="upload failed"):
+        Pipeline().ingest_receita_release("cnpj", "202611")
+
+    assert len(transfer.downloads) == 1
+    assert list(tmp_dir.iterdir()) == []
+
+
+@pytest.mark.usefixtures("tmp_dir", "share")
+def test_ingest_receita_release_logs_each_file_and_the_release(
+    transfer, caplog
+):
+    caplog.set_level(logging.INFO, logger="kybr_pipeline")
+
+    Pipeline().ingest_receita_release("cnpj", "202611")
+
+    assert re.fullmatch(
+        r"cnpj 202611: Cnaes\.zip \(3 bytes\)"
+        rf" -> s3://{configs.BUCKET_NAME}/raw/cnpj/202611_Cnaes\.zip"
+        r" in \d+\.\ds",
+        caplog.messages[0],
+    )
+    assert re.fullmatch(
+        rf"cnpj 202611: 3 files \(9 bytes\) from {RELEASE_FOLDER}"
+        r" in \d+\.\ds",
+        caplog.messages[-1],
+    )
+    assert len(caplog.messages) == 4
 
 
 class FakeCatalog:

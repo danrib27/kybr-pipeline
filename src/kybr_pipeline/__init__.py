@@ -2,18 +2,25 @@ import logging
 import time
 import uuid
 import warnings
+from http import HTTPStatus
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Self
 
 import humanfriendly
+import requests
 from pyiceberg.catalog import Catalog, load_catalog
 from pyiceberg.exceptions import NoSuchNamespaceError, NoSuchTableError
 from pyiceberg.expressions import EqualTo
 
 from kybr_pipeline import configs
 from kybr_pipeline.bronze import Audit, read_zip, to_arrow, to_bronze
-from kybr_pipeline.transfer import download_file, read_raw_file, upload_2_s3
+from kybr_pipeline.transfer import (
+    download_file,
+    list_folder,
+    read_raw_file,
+    upload_2_s3,
+)
 from kybr_pipeline.utils import compare_schemas, to_iceberg_schema
 
 logger = logging.getLogger(__name__)
@@ -25,6 +32,10 @@ class MissingDatabaseError(RuntimeError):
 
 class MissingTableError(RuntimeError):
     """A bronze table does not exist."""
+
+
+class ReleaseNotFoundError(LookupError):
+    """The Receita's share has no release of a data set, or not this one."""
 
 
 class SchemaMismatchError(RuntimeError):
@@ -51,7 +62,7 @@ class Pipeline:
     The settings come from `kybr_pipeline.configs`.
     """
 
-    def ingest(self, endpoint: str, ref: str) -> None:
+    def ingest_portal_file(self, endpoint: str, ref: str) -> None:
         """Download one open data set and upload it to S3.
 
         The file goes to its own temporary directory inside `TMP_DIR`,
@@ -66,7 +77,7 @@ class Pipeline:
                 or `configs.SNAPSHOT_ENDPOINTS`.
             ref: The reference, as 'YYYYMM' or 'YYYYMMDD'.
         """
-        url = f"{configs.BASE_URL}/{endpoint}/{ref}"
+        url = f"{configs.PORTAL_URL}/{endpoint}/{ref}"
 
         start = time.perf_counter()
         configs.TMP_DIR.mkdir(parents=True, exist_ok=True)
@@ -94,6 +105,87 @@ class Pipeline:
             size,
             configs.BUCKET_NAME,
             object_name,
+            time.perf_counter() - start,
+        )
+
+    def ingest_receita_release(self, endpoint: str, ref: str) -> None:
+        """Download one release of the Receita and upload it to S3.
+
+        The release is the folder `<ENDPOINT>/<YYYY-MM>/` of the
+        Receita's share, as `CNPJ/2026-11/`, and every file in it is
+        uploaded to `raw/<endpoint>/<ref>_<name>`, as
+        `raw/cnpj/202611_Empresas0.zip`, so the key keeps the release.
+
+        The files go one at a time, each removed before the next, so
+        `TMP_DIR` only needs room for the largest. A failure stops the
+        release; the files uploaded before it stay, and a new run
+        uploads them again, replacing them.
+
+        Logs one INFO line per file, with its size, S3 object and
+        elapsed time, and one for the release.
+
+        Args:
+            endpoint: The data set, one of `configs.RELEASE_ENDPOINTS`.
+            ref: The month of the release, as 'YYYYMM'.
+
+        Raises:
+            ReleaseNotFoundError: If the release is not published, which
+                the share answers with a 404.
+        """
+        folder = (
+            f"{configs.RECEITA_URL}/{endpoint.upper()}/{ref[:4]}-{ref[4:]}"
+        )
+        # A name ending in `/` is a subfolder, not part of the release.
+        try:
+            listing = list_folder(folder)
+
+        except requests.HTTPError as e:
+            response = e.response
+            if (
+                response is None
+                or response.status_code != HTTPStatus.NOT_FOUND
+            ):
+                raise
+
+            raise ReleaseNotFoundError(
+                f"{endpoint} {ref} is not published: no folder {folder}/"
+            ) from e
+
+        names = [name for name in listing if not name.endswith("/")]
+        bucket = configs.BUCKET_NAME
+        start = time.perf_counter()
+        total = 0
+        configs.TMP_DIR.mkdir(parents=True, exist_ok=True)
+
+        with TemporaryDirectory(dir=configs.TMP_DIR) as run_dir:
+            for name in names:
+                file_start = time.perf_counter()
+                path = download_file(
+                    f"{folder}/{name}", Path(run_dir), configs.CHUNK_SIZE
+                )
+                size = path.stat().st_size
+                object_name = f"raw/{endpoint}/{ref}_{name}"
+                upload_2_s3(path, bucket, object_name)
+                path.unlink()
+                total += size
+                logger.info(
+                    "%s %s: %s (%s) -> s3://%s/%s in %.1fs",
+                    endpoint,
+                    ref,
+                    name,
+                    humanfriendly.format_size(size),
+                    bucket,
+                    object_name,
+                    time.perf_counter() - file_start,
+                )
+
+        logger.info(
+            "%s %s: %d files (%s) from %s in %.1fs",
+            endpoint,
+            ref,
+            len(names),
+            humanfriendly.format_size(total),
+            folder,
             time.perf_counter() - start,
         )
 
