@@ -3,6 +3,7 @@ import logging
 import re
 from datetime import UTC, datetime
 from decimal import Decimal
+from http import HTTPStatus
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -18,6 +19,7 @@ from kybr_pipeline import (
     MissingDatabaseError,
     MissingTableError,
     Pipeline,
+    ReleaseNotFoundError,
     SchemaMismatchError,
     configs,
 )
@@ -209,6 +211,42 @@ def test_ingest_receita_release_uploads_every_file_of_the_release(
         for name in RELEASE[:-1]
     ]
     assert list(tmp_dir.iterdir()) == []
+
+
+def unlisted(monkeypatch, status):
+    """Make the share answer `status` to the listing of any folder."""
+    response = requests.Response()
+    response.status_code = status
+
+    def list_folder(url):
+        raise requests.HTTPError(f"{status}", response=response)
+
+    monkeypatch.setattr(kybr_pipeline, "list_folder", list_folder)
+
+
+@pytest.mark.usefixtures("tmp_dir")
+def test_ingest_receita_release_fails_on_a_release_not_published(
+    monkeypatch, transfer
+):
+    """The share answers 404 to a folder it doesn't have yet."""
+    unlisted(monkeypatch, HTTPStatus.NOT_FOUND)
+
+    with pytest.raises(ReleaseNotFoundError, match="cnpj 202612 is not"):
+        Pipeline().ingest_receita_release("cnpj", "202612")
+
+    assert transfer.downloads == []
+
+
+@pytest.mark.usefixtures("tmp_dir")
+def test_ingest_receita_release_lets_other_http_errors_through(
+    monkeypatch, transfer
+):
+    unlisted(monkeypatch, HTTPStatus.SERVICE_UNAVAILABLE)
+
+    with pytest.raises(requests.HTTPError):
+        Pipeline().ingest_receita_release("cnpj", "202611")
+
+    assert transfer.downloads == []
 
 
 @pytest.mark.usefixtures("tmp_dir", "share")

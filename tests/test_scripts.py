@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import pytest
 import requests
 
-from kybr_pipeline import configs, scripts
+from kybr_pipeline import ReleaseNotFoundError, configs, scripts
 from kybr_pipeline.transfer import RawFileNotFoundError
 
 # 2026-11-05 01:00 UTC is still 2026-11-04 in Belém (UTC-3).
@@ -331,7 +331,7 @@ def test_ingest_release_rejects_an_invalid_reference(pipeline, share):
 def test_ingest_release_fails_without_a_release_folder(pipeline, share):
     share.listing[:] = ["LEIA-ME.txt", "temp/"]
 
-    with pytest.raises(scripts.ReleaseNotFoundError, match="2026-11/"):
+    with pytest.raises(ReleaseNotFoundError, match="2026-11/"):
         scripts.ingest_release(release_args())
 
     assert pipeline.releases == []

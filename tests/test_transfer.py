@@ -56,6 +56,7 @@ class PortalHandler(BaseHTTPRequestHandler):
 
     - `/dav/CNPJ/2026-11/` lists `LISTING`, files and a folder.
     - `/dav/flaky/` answers 503 `FLAKY_FAILURES` times, then lists it.
+    - `/dav/elsewhere/` lists it too, but one child by an absolute URL.
     - any other path answers 404.
 
     `depths` keeps the `Depth` header of each `PROPFIND`.
@@ -116,6 +117,16 @@ class PortalHandler(BaseHTTPRequestHandler):
 
         elif flaky or self.path == "/dav/CNPJ/2026-11/":
             body = multistatus(self.path, LISTING)
+            self.send_response(HTTPStatus.MULTI_STATUS)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        elif self.path == "/dav/elsewhere/":
+            body = multistatus(self.path, LISTING).replace(
+                b"<d:href>/dav/elsewhere/Empresas0.zip",
+                b"<d:href>http://other/dav/elsewhere/Empresas0.zip",
+            )
             self.send_response(HTTPStatus.MULTI_STATUS)
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
@@ -458,3 +469,9 @@ def test_list_folder_fails_on_a_missing_folder(portal_url):
 
     assert excinfo.value.response.status_code == HTTPStatus.NOT_FOUND
     assert PortalHandler.hits["/dav/CNPJ/2026-12/"] == 1
+
+
+def test_list_folder_fails_on_a_path_outside_the_folder(portal_url):
+    """Rather than give a whole URL as a name, and so a wrong S3 key."""
+    with pytest.raises(ValueError, match=r"other/dav/\w+/Empresas0\.zip"):
+        transfer.list_folder(f"{portal_url}/dav/elsewhere/")

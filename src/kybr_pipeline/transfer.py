@@ -173,6 +173,7 @@ def list_folder(
             as 404 for a folder that does not exist.
         requests.ConnectionError: If the server can't be reached or
             keeps timing out after the last retry.
+        ValueError: If a path of the answer is not inside the folder.
     """
     # WebDAV tells a folder by its trailing `/`.
     folder = url.rstrip("/") + "/"
@@ -191,7 +192,16 @@ def list_folder(
     base = unquote(urlparse(folder).path)
     # ElementTree writes `d:href` as `{DAV:}href`, with its namespace.
     # Each href is a path, quoted; one is the folder itself.
-    paths = (unquote(href.text or "") for href in root.iter(f"{DAV}href"))
+    paths = [unquote(href.text or "") for href in root.iter(f"{DAV}href")]
+    # A name is what follows the folder's path. An href elsewhere, as an
+    # absolute URL, would give a whole path as a name, and so a wrong
+    # key in S3.
+    outside = [path for path in paths if not path.startswith(base)]
+    if outside:
+        raise ValueError(
+            f"the listing of {folder} has paths outside it: {outside}"
+        )
+
     return sorted(path.removeprefix(base) for path in paths if path != base)
 
 

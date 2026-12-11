@@ -2,11 +2,13 @@ import logging
 import time
 import uuid
 import warnings
+from http import HTTPStatus
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Self
 
 import humanfriendly
+import requests
 from pyiceberg.catalog import Catalog, load_catalog
 from pyiceberg.exceptions import NoSuchNamespaceError, NoSuchTableError
 from pyiceberg.expressions import EqualTo
@@ -30,6 +32,10 @@ class MissingDatabaseError(RuntimeError):
 
 class MissingTableError(RuntimeError):
     """A bronze table does not exist."""
+
+
+class ReleaseNotFoundError(LookupError):
+    """The Receita's share has no release of a data set, or not this one."""
 
 
 class SchemaMismatchError(RuntimeError):
@@ -123,15 +129,29 @@ class Pipeline:
             ref: The month of the release, as 'YYYYMM'.
 
         Raises:
-            requests.HTTPError: If the release is not published, a 404.
+            ReleaseNotFoundError: If the release is not published, which
+                the share answers with a 404.
         """
         folder = (
             f"{configs.RECEITA_URL}/{endpoint.upper()}/{ref[:4]}-{ref[4:]}"
         )
         # A name ending in `/` is a subfolder, not part of the release.
-        names = [
-            name for name in list_folder(folder) if not name.endswith("/")
-        ]
+        try:
+            listing = list_folder(folder)
+
+        except requests.HTTPError as e:
+            response = e.response
+            if (
+                response is None
+                or response.status_code != HTTPStatus.NOT_FOUND
+            ):
+                raise
+
+            raise ReleaseNotFoundError(
+                f"{endpoint} {ref} is not published: no folder {folder}/"
+            ) from e
+
+        names = [name for name in listing if not name.endswith("/")]
         bucket = configs.BUCKET_NAME
         start = time.perf_counter()
         total = 0

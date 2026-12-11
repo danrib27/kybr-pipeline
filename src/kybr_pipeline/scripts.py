@@ -8,7 +8,7 @@ from http import HTTPStatus
 
 import requests
 
-from kybr_pipeline import Pipeline, configs
+from kybr_pipeline import Pipeline, ReleaseNotFoundError, configs
 from kybr_pipeline.transfer import RawFileNotFoundError, list_folder, list_keys
 from kybr_pipeline.utils import TIMEZONE, calculate_refs
 
@@ -20,10 +20,6 @@ MISSING_FILE_STATUS = {HTTPStatus.FORBIDDEN, HTTPStatus.NOT_FOUND}
 
 class InvalidReferenceError(ValueError):
     """A reference that is not a real YYYYMM month or YYYYMMDD day."""
-
-
-class ReleaseNotFoundError(LookupError):
-    """The Receita's share has no release of a data set."""
 
 
 def validate_ref(ref: str, fmt: str = "%Y%m") -> None:
@@ -203,8 +199,8 @@ def ingest_release(args: argparse.Namespace) -> None:
 
     Raises:
         InvalidReferenceError: If the reference is not a real month.
-        ReleaseNotFoundError: If `--ref` is not given and the share has
-            no release.
+        ReleaseNotFoundError: If the share has no release, or not the
+            one of `--ref`.
     """
     ref = args.ref or latest_release(args.endpoint)
     validate_ref(ref)

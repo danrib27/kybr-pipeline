@@ -7,6 +7,7 @@ from kybr_pipeline import (
     MissingDatabaseError,
     MissingTableError,
     Pipeline,
+    ReleaseNotFoundError,
     SchemaMismatchError,
     cli,
     scripts,
@@ -178,7 +179,7 @@ def test_ingest_release_without_a_release_exits_with_its_message(
     monkeypatch, capsys
 ):
     def latest_release(endpoint):
-        raise scripts.ReleaseNotFoundError("no release folder")
+        raise ReleaseNotFoundError("no release folder")
 
     monkeypatch.setattr(scripts, "latest_release", latest_release)
 

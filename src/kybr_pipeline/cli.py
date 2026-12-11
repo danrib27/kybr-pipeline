@@ -4,6 +4,7 @@ from importlib.metadata import version
 from kybr_pipeline import (
     MissingDatabaseError,
     MissingTableError,
+    ReleaseNotFoundError,
     SchemaMismatchError,
     configs,
     scripts,
@@ -184,8 +185,8 @@ def main() -> None:
         MissingDatabaseError,
         MissingTableError,
         RawFileNotFoundError,
+        ReleaseNotFoundError,
         SchemaMismatchError,
-        scripts.ReleaseNotFoundError,
         SourceFormatError,
     ) as e:
         parser.exit(1, f"{parser.prog}: error: {e}\n")

@@ -15,7 +15,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
   monthly release of the CNPJ registry from the Receita Federal's
   public share, the latest one by default, and uploads every file of
   it to `raw/cnpj/<YYYYMM>_<file>`, one at a time, each removed before
-  the next. `README.md` records where the release is published, when,
+  the next. A release not published yet fails with a message and exit
+  status 1, and a listing with a path outside the release's folder
+  fails rather than upload a file under a wrong key. `README.md`
+  records where the release is published, when,
   its size and how long it takes to ingest, and `CONTRIBUTING.md` the
   release of the test sample, 2024-04.
   ([#12](https://github.com/danrib27/kybr-pipeline/issues/12),
